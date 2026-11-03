@@ -1,88 +1,507 @@
-
 import * as THREE from 'three';
 import './style.css';
+import { Stage, pinchZoom } from './scene.js';
+import { CanvasUI } from './ui.js';
+import {
+  PotteryView,
+  SurfaceMarks,
+  createInitialRadii,
+  deformProfile,
+  checkNewHole,
+  wallAt,
+  ringY,
+  isNearEdge,
+  HEIGHT,
+  HOLE_SIZES,
+  MAX_HOLES,
+} from './pottery.js';
+import { PatternTexture, appendPoint, splitStroke } from './patterns.js';
+import { LEVELS, STORY, ENDING } from './goals.js';
+import { buildChecks, judge, guideRadii } from './judge.js';
+import { step, linesOf, IdleTimer } from './flow.js';
 
-// 1. 3D 장면 생성
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf5f0e8);
+const GAME_TITLE = '선사시대 토기 공방';
 
-// 2. 카메라 설정
-const camera = new THREE.PerspectiveCamera(
-  45,
-  window.innerWidth / window.innerHeight,
-  0.1,
-  100
-);
+const HINTS = {
+  shape: { title: '모양 도구', text: '도자기 옆면을 잡고 바깥으로 당기면 넓어지고, 안쪽으로 밀면 좁아져요.' },
+  hole: { title: '구멍 도구', text: '구멍 낼 곳을 누른 채 위치를 맞추고, 손을 떼면 구멍이 뚫려요.' },
+  pattern: { title: '무늬 도구', text: '도자기 겉면을 손가락으로 그어 무늬를 새겨요. 도구 옆에서 무늬 모양을 고를 수 있어요.' },
+  zoom: { title: '확대·축소 도구', text: '두 손가락을 벌리거나 오므려서 크게 또는 작게 볼 수 있어요. 도구 옆 막대로도 조절해요.' },
+};
+const ORBIT_HINT = '빈 곳을 끌거나 아래 화살표 버튼을 누르면 도자기를 돌려 볼 수 있어요.';
+const MESSAGES = {
+  inside: '이미 구멍이 있는 곳이에요. 지우려면 되돌리기를 누르세요.',
+  overlap: '다른 구멍과 너무 가까워요. 조금 떨어진 곳을 눌러 주세요.',
+  edge: '바닥이나 입구에 너무 가까워요. 옆면 가운데 쪽을 눌러 주세요.',
+  full: `구멍은 ${MAX_HOLES}개까지 뚫을 수 있어요.`,
+  notWall: '도자기 옆면을 눌러 주세요.',
+  offPot: '도자기 밖에서 손을 떼서 구멍을 뚫지 않았어요.',
+  range: '더 이상 넓히거나 좁힐 수 없어요.',
+  holes: '구멍끼리 붙지 않도록 여기까지만 바꿀 수 있어요.',
+  reset: '처음 모양으로 돌아왔어요. 되돌리기로 취소할 수 있어요.',
+};
+const HISTORY_LIMIT = 50;
+const EDGE_INSIDE_PX = 44; // 윤곽 안쪽으로 이만큼(화면 px)까지 눌러도 옆면을 잡은 것으로 본다
+const EDGE_OUTSIDE_PX = 28; // 윤곽 바깥쪽 허용 폭(손가락 하나 폭)
 
-camera.position.set(0, 1.5, 5.5);
-camera.lookAt(0, 1, 0);
+const stage = new Stage(document.querySelector('#app'));
+const patternTex = new PatternTexture();
+const pottery = new PotteryView(patternTex);
+const marks = new SurfaceMarks();
+stage.scene.add(pottery.group, marks.group);
+const canvas = stage.renderer.domElement;
 
-// 3. 렌더러 생성
-const renderer = new THREE.WebGLRenderer({
-  antialias: true
-});
+const state = {
+  radii: createInitialRadii(),
+  holes: [],
+  patterns: [],
+  tool: 'shape',
+  holeSize: 'medium',
+  patternKind: 'free',
+  level: 0,
+  checks: [],
+};
+const history = []; // 작업 단위 스냅샷 { radii, holes, patterns }
 
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const ui = new CanvasUI(handleAction);
 
-document.querySelector('#app').appendChild(renderer.domElement);
-
-// 4. 토기의 단면 좌표 설정
-const points = [
-  new THREE.Vector2(0.4, 0.0),
-  new THREE.Vector2(0.65, 0.1),
-  new THREE.Vector2(1.0, 0.55),
-  new THREE.Vector2(1.15, 1.0),
-  new THREE.Vector2(1.1, 1.3),
-  new THREE.Vector2(0.85, 1.65),
-  new THREE.Vector2(0.68, 1.86),
-  new THREE.Vector2(0.68, 2.0)
-];
-
-// 5. 3D 토기 생성
-const geometry = new THREE.LatheGeometry(points, 64);
-
-const material = new THREE.MeshStandardMaterial({
-  color: 0xa66b45,
-  roughness: 0.8,
-  side: THREE.DoubleSide
-});
-
-const pottery = new THREE.Mesh(geometry, material);
-scene.add(pottery);
-
-// 회전 확인용 작은 점 추가
-const marker = new THREE.Mesh(
-  new THREE.SphereGeometry(0.08, 16, 16),
-  new THREE.MeshStandardMaterial({ color: 0x5c3929 })
-);
-
-marker.position.set(0, 1.1, 1.16);
-pottery.add(marker);
-
-// 6. 조명 설정
-const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
-scene.add(ambientLight);
-
-const directionalLight = new THREE.DirectionalLight(
-  0xffffff,
-  2.0
-);
-
-directionalLight.position.set(3, 5, 4);
-scene.add(directionalLight);
-
-// 7. 브라우저 화면 크기 변경 대응
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-// 8. 토기 회전 애니메이션
-function animate() {
-  pottery.rotation.y += 0.005;
-  renderer.render(scene, camera);
+// ── 상태 변경 ──────────────────────────────────────────────────
+function snapshot() {
+  return { radii: state.radii.slice(), holes: state.holes.slice(), patterns: state.patterns.slice() };
 }
 
-renderer.setAnimationLoop(animate);
+function pushHistory(prev) {
+  history.push(prev);
+  if (history.length > HISTORY_LIMIT) history.shift();
+}
+
+function changed() {
+  pottery.update(state.radii, state.holes, state.patterns);
+  ui.update({ radii: state.radii, holes: state.holes, canUndo: history.length > 0 });
+}
+
+function setTool(tool) {
+  state.tool = tool;
+  marks.hide();
+  stage.setMode(tool);
+  ui.update({ tool, hint: { ...HINTS[tool], sub: ORBIT_HINT } });
+}
+
+// 레벨 시작 상태: 처음 모양, 구멍·무늬·되돌리기 기록 없음, 모양 도구. 재시작도 이 함수를 쓴다.
+function startLevel(index) {
+  const level = LEVELS[index];
+  state.level = index;
+  state.checks = buildChecks(level);
+  state.radii = createInitialRadii();
+  state.holes = [];
+  state.patterns = [];
+  history.length = 0;
+  ui.hideResult();
+  pottery.setFoot(level.foot ?? null);
+  stage.setGround(level.foot?.height ?? 0);
+  stage.setAutoRotate(false);
+  ui.update({ goal: level, goalIndex: index, goalCount: LEVELS.length, checks: state.checks, guide: guideRadii(level) });
+  changed();
+  setTool('shape');
+  resize(); // 안내 글 높이까지 반영한 빈 영역으로 3D 화면을 맞춘다.
+}
+
+// 제출하면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
+function submit() {
+  const { pass, results } = judge(state.checks, state.radii, state.holes, state.patterns);
+  flow = step(flow, { type: 'submit', pass }, content);
+  ui.showResult({ pass, checks: state.checks, results });
+  resize();
+  stage.setAutoRotate(true);
+}
+
+// ── 화면 흐름(flow.md 3) ──────────────────────────────────────
+const content = { story: STORY, levels: LEVELS, ending: ENDING };
+let flow = { scene: 'title', level: 0, line: 0 };
+
+// 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 submit 이 띄운다.
+function go(event) {
+  const prev = flow;
+  flow = step(flow, event, content);
+  if (flow === prev) return;
+  if (flow.scene === 'make') {
+    ui.hideText();
+    startLevel(flow.level);
+  } else showFlowText();
+}
+
+// 글 화면(시작화면·스토리·레벨 설명·엔딩). 뒤의 3D 장면에서는 토기가 천천히 돈다.
+function showFlowText() {
+  const { scene, level, line } = flow;
+  if (scene === 'title') {
+    resetGame();
+    ui.showText({ title: GAME_TITLE, button: '시작하기' });
+  } else {
+    const title = scene === 'intro' ? `레벨 ${level + 1} · ${LEVELS[level].name}` : GAME_TITLE;
+    ui.showText({ title, line: linesOf(flow, content)[line], skip: true });
+  }
+  ui.hideResult();
+  resize();
+  stage.setAutoRotate(true);
+}
+
+// 시작화면으로 돌아오면 진행 상황과 고른 옵션을 모두 버린다(다음 관람객을 위해).
+function resetGame() {
+  state.holeSize = 'medium';
+  state.patternKind = 'free';
+  stage.setZoom(1);
+  ui.update({ holeSize: state.holeSize, patternKind: state.patternKind, zoom: stage.userZoom });
+  startLevel(0);
+}
+
+// ── 무조작 시 처음으로(flow.md 7) ─────────────────────────────
+const idle = new IdleTimer();
+let countdown = null; // 경고 중 남은 초(경고가 없으면 null)
+
+function setCountdown(n) {
+  if (n === countdown) return;
+  countdown = n;
+  ui.showCountdown(n);
+}
+
+// 시작화면에서는 재지 않는다. 누르고 있는 동안은 조작 중으로 본다.
+function checkIdle(now) {
+  if (flow.scene === 'title') return;
+  const s = idle.state(now, Boolean(op));
+  setCountdown(s === 'warn' ? idle.secondsLeft(now) : null);
+  if (s === 'reset') go({ type: 'idle' });
+}
+
+function handleAction(id, value) {
+  if (id === 'zoom:set') {
+    stage.setZoom(value);
+    ui.update({ zoom: stage.userZoom });
+  } else if (id.startsWith('tool:')) setTool(id.slice(5));
+  else if (id.startsWith('size:')) {
+    state.holeSize = id.slice(5);
+    ui.update({ holeSize: state.holeSize });
+  } else if (id.startsWith('pattern:')) {
+    state.patternKind = id.slice(8);
+    ui.update({ patternKind: state.patternKind });
+  } else if (id === 'undo' && history.length) {
+    Object.assign(state, history.pop());
+    changed();
+  } else if (id === 'reset') {
+    pushHistory(snapshot());
+    state.radii = createInitialRadii();
+    state.holes = [];
+    state.patterns = [];
+    changed();
+    ui.toast(MESSAGES.reset);
+  } else if (id === 'submit') submit();
+  else if (id === 'rotate:left') stage.rotateStep(-1);
+  else if (id === 'rotate:right') stage.rotateStep(1);
+  else if (id === 'result:restart') go({ type: 'restart' });
+  else if (id === 'result:next') go({ type: 'next' });
+  else if (id.startsWith('flow:')) go({ type: id.slice(5) });
+}
+
+// ── 편집 작업 ──────────────────────────────────────────────────
+// 한 번에 하나의 포인터만 작업(op)을 가진다. 작업 중 다른 손가락은 무시한다.
+let op = null;
+let hover = null; // 마우스 hover 위치(개발용 미리보기)
+
+// 모양 도구: 드래그 평면 위에서 윤곽 끝 근처를 눌렀을 때만 (y, 평면 점) 을 돌려준다.
+// 가운데를 누르면 변형 방향이 모호하므로 null 을 돌려주어 회전으로 넘긴다.
+function edgeGrab(x, y) {
+  const { plane, right } = stage.dragFrame();
+  const p = stage.ray(x, y).intersectPlane(plane, hitPoint);
+  if (!p) return null;
+  const wpp = stage.worldPerPixel();
+  if (!isNearEdge(state.radii, p.y, p.dot(right), EDGE_INSIDE_PX * wpp, EDGE_OUTSIDE_PX * wpp)) return null;
+  return { plane, right, y: p.y };
+}
+
+function tryStartDeform(x, y) {
+  const grab = edgeGrab(x, y);
+  if (!grab) return null;
+  const { plane, right } = grab;
+  const o = {
+    kind: 'deform',
+    base: state.radii.slice(),
+    yGrab: THREE.MathUtils.clamp(grab.y, ringY(1), HEIGHT),
+    plane,
+    right,
+    startY: y,
+    x,
+    pending: false,
+    limited: null,
+  };
+  o.s0 = dragCoord(o, x);
+  o.side = Math.sign(o.s0) || 1;
+  marks.showBand(state.radii, o.yGrab);
+  return o;
+}
+
+// 시작할 때의 세로 위치로 광선을 만들어 세로 움직임이 변형에 섞이지 않게 한다.
+// 평면 교점이라 손가락이 도자기 윤곽을 벗어나도 계속 계산된다.
+const hitPoint = new THREE.Vector3();
+function dragCoord(o, x) {
+  const p = stage.ray(x, o.startY).intersectPlane(o.plane, hitPoint);
+  return p ? p.dot(o.right) : null;
+}
+
+function applyDeform(o) {
+  const s = dragCoord(o, o.x);
+  if (s === null) return;
+  const limited = deformProfile(o.base, state.holes, o.yGrab, o.side * (s - o.s0), state.radii);
+  pottery.update(state.radii, state.holes);
+  marks.showBand(state.radii, o.yGrab);
+  ui.update({ radii: state.radii });
+  if (limited && limited !== o.limited) ui.toast(MESSAGES[limited]);
+  o.limited = limited;
+}
+
+function finishDeform(o) {
+  applyDeform(o);
+  marks.hide();
+  if (state.radii.some((v, i) => Math.abs(v - o.base[i]) > 1e-5)) {
+    pushHistory({ radii: o.base, holes: state.holes.slice(), patterns: state.patterns.slice() });
+    changed();
+  }
+}
+
+// 누른 곳의 구멍 후보를 만들고 미리보기를 보여 준다.
+function previewHole(o, x, y) {
+  const hit = stage.pick(x, y, pottery.mesh);
+  const wall = hit && wallAt(state.radii, hit.point);
+  o.onPot = Boolean(hit);
+  if (!wall) {
+    o.candidate = null;
+    marks.hide();
+    return;
+  }
+  const size = state.holeSize;
+  o.candidate = { y: wall.y, theta: wall.theta, rho: HOLE_SIZES[size].rho, size };
+  o.reason = checkNewHole(state.radii, state.holes, o.candidate);
+  marks.showHole(state.radii, o.candidate, !o.reason, wall.inner);
+}
+
+function finishHole(o) {
+  marks.hide();
+  if (!o.candidate) {
+    ui.toast(o.onPot ? MESSAGES.notWall : MESSAGES.offPot);
+    return;
+  }
+  if (o.reason) {
+    ui.toast(MESSAGES[o.reason]);
+    return;
+  }
+  pushHistory(snapshot());
+  state.holes = [...state.holes, o.candidate];
+  changed();
+}
+
+// 무늬 도구: 바깥 옆면을 맞히면 점을 더해 바로 덧그리고, 벗어나면 null 로 획을 끊는다.
+function carve(o) {
+  const hit = stage.pick(o.x, o.y, pottery.mesh);
+  const wall = hit && wallAt(state.radii, hit.point);
+  const pts = o.stroke.points;
+  if (wall && !wall.inner) {
+    if (appendPoint(state.radii, o.stroke, wall.y, wall.theta)) patternTex.draw(state.radii, state.patterns, o.stroke);
+  } else if (pts.at(-1)) pts.push(null);
+}
+
+// 한 번 그은 것(누름~뗌)은 여러 조각으로 나뉘어도 되돌리기 한 번에 지워진다.
+function finishPattern(o) {
+  const parts = splitStroke(o.stroke.points);
+  if (!parts.length) {
+    ui.toast(MESSAGES.notWall);
+    return;
+  }
+  pushHistory(snapshot());
+  state.patterns = [...state.patterns, ...parts.map((points) => ({ kind: o.stroke.kind, points }))];
+  changed();
+}
+
+// ── 포인터 입력 ────────────────────────────────────────────────
+// 모든 포인터 입력은 무조작 타이머를 다시 잰다.
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+  canvas.addEventListener(type, () => idle.poke(performance.now()));
+}
+
+// 확대·축소 도구: 한 손가락은 회전, 두 번째 손가락이 닿으면 핀치.
+const gapOf = (o) => {
+  const [a, b] = [...o.pointers.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+};
+
+function startPinch(o, e) {
+  canvas.setPointerCapture(e.pointerId);
+  o.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  o.mode = 'pinch';
+  o.startGap = Math.max(gapOf(o), 1);
+  o.startZoom = stage.userZoom;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (op?.kind === 'pinch' && op.mode === 'orbit' && !op.pointers.has(e.pointerId)) {
+    startPinch(op, e);
+    return;
+  }
+  if (op) return;
+  const x = e.clientX;
+  const y = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+  if (countdown !== null) {
+    // 경고 중 누르면 하던 곳에서 계속한다. 이 누름은 아래 화면을 건드리지 않는다.
+    setCountdown(null);
+    op = { kind: 'poke' };
+  } else if (ui.pointerDown(x, y)) {
+    op = { kind: 'ui' };
+  } else {
+    stage.finishTween();
+    const hit = state.tool === 'hole' || state.tool === 'pattern' ? stage.pick(x, y, pottery.mesh) : null;
+    op = state.tool === 'shape' ? tryStartDeform(x, y) : null;
+    if (!op && hit && state.tool === 'hole') {
+      op = { kind: 'hole', x, y, pending: false };
+      previewHole(op, x, y);
+    }
+    if (!op && hit && state.tool === 'pattern') {
+      op = { kind: 'pattern', stroke: { kind: state.patternKind, points: [] }, x, y, pending: false };
+      carve(op);
+    }
+    if (!op && state.tool === 'zoom') op = { kind: 'pinch', mode: 'orbit', pointers: new Map([[e.pointerId, { x, y }]]) };
+    op ??= { kind: 'orbit', lastX: x, lastY: y };
+  }
+  op.id = e.pointerId;
+  hover = null;
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!op) {
+    if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY };
+    return;
+  }
+  const x = e.clientX;
+  const y = e.clientY;
+  if (op.kind === 'pinch') {
+    const p = op.pointers.get(e.pointerId);
+    if (!p) return;
+    if (op.mode === 'orbit') stage.rotateBy(x - p.x, y - p.y);
+    Object.assign(p, { x, y });
+    if (op.mode === 'pinch') {
+      stage.setZoom(pinchZoom(op.startZoom, op.startGap, gapOf(op)));
+      ui.update({ zoom: stage.userZoom });
+    }
+    return;
+  }
+  if (e.pointerId !== op.id) return;
+  if (op.kind === 'ui') ui.pointerMove(x, y);
+  else if (op.kind === 'orbit') {
+    stage.rotateBy(x - op.lastX, y - op.lastY);
+    op.lastX = x;
+    op.lastY = y;
+  } else {
+    // 변형·구멍 미리보기·무늬는 프레임마다 한 번만 계산한다.
+    op.x = x;
+    op.y = y;
+    op.pending = true;
+  }
+});
+
+function endPointer(e, cancelled) {
+  if (op?.kind === 'pinch') {
+    // 두 손가락 중 하나를 떼면 핀치를 끝내고, 남은 손가락은 모두 뗄 때까지 무시한다.
+    if (!op.pointers.delete(e.pointerId)) return;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    op.mode = 'ignore';
+    if (!op.pointers.size) op = null;
+    return;
+  }
+  if (!op || e.pointerId !== op.id) return;
+  const o = op;
+  op = null;
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  if (o.kind === 'ui') {
+    if (cancelled) ui.pointerCancel();
+    else ui.pointerUp(e.clientX, e.clientY);
+  } else if (o.kind === 'deform') {
+    // 취소되어도 지금까지 보이는 모양을 그대로 확정한다(예고 없이 사라지지 않게).
+    if (!cancelled) o.x = e.clientX;
+    finishDeform(o);
+  } else if (o.kind === 'hole') {
+    if (cancelled) {
+      marks.hide(); // 손을 떼지 않은 구멍은 만들지 않는다.
+      return;
+    }
+    previewHole(o, e.clientX, e.clientY);
+    finishHole(o);
+  } else if (o.kind === 'pattern') {
+    if (cancelled) {
+      patternTex.draw(state.radii, state.patterns); // 손을 떼지 않은 획은 남기지 않는다.
+      return;
+    }
+    o.x = e.clientX;
+    o.y = e.clientY;
+    carve(o);
+    finishPattern(o);
+  }
+}
+canvas.addEventListener('pointerup', (e) => endPointer(e, false));
+canvas.addEventListener('pointercancel', (e) => endPointer(e, true));
+canvas.addEventListener('lostpointercapture', (e) => endPointer(e, true));
+canvas.addEventListener('pointerleave', () => {
+  hover = null;
+  if (!op) marks.hide();
+});
+
+// 브라우저 기본 확대·스크롤·길게 누르기 메뉴가 편집에 끼어들지 않게 막는다.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick', 'contextmenu', 'selectstart']) {
+  document.addEventListener(type, (e) => e.preventDefault());
+}
+document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+window.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+
+// 마우스 hover 미리보기(터치에는 hover 가 없으므로 누를 때 미리보기를 띄운다)
+function updateHover() {
+  const { x, y } = hover;
+  hover = null;
+  if (ui.covers(x, y)) {
+    marks.hide();
+    return;
+  }
+  if (state.tool === 'hole') {
+    previewHole({}, x, y);
+    return;
+  }
+  if (state.tool !== 'shape') {
+    marks.hide();
+    return;
+  }
+  const grab = edgeGrab(x, y);
+  if (grab) marks.showBand(state.radii, THREE.MathUtils.clamp(grab.y, ringY(1), HEIGHT));
+  else marks.hide();
+}
+
+// ── 시작 ──────────────────────────────────────────────────────
+function resize() {
+  // 화면이 바뀌면 카메라 기준이 달라지므로 진행 중인 작업을 먼저 끝낸다(변형은 확정, 구멍·무늬는 취소).
+  if (op?.kind === 'pinch') for (const id of [...op.pointers.keys()]) endPointer({ pointerId: id }, true);
+  else if (op) endPointer({ pointerId: op.id }, true);
+  const free = ui.layout(window.innerWidth, window.innerHeight, stage.renderer.getPixelRatio());
+  stage.resize(window.innerWidth, window.innerHeight, free);
+}
+window.addEventListener('resize', resize);
+
+showFlowText(); // 시작화면
+
+stage.renderer.setAnimationLoop((now) => {
+  if (op?.pending) {
+    op.pending = false;
+    if (op.kind === 'deform') applyDeform(op);
+    else if (op.kind === 'hole') previewHole(op, op.x, op.y);
+    else if (op.kind === 'pattern') carve(op);
+  }
+  if (!op && hover) updateHover();
+  checkIdle(now);
+  stage.update(now);
+  ui.frame(now);
+  stage.render(ui.scene, ui.camera);
+});

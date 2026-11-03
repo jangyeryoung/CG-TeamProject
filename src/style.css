@@ -3,15 +3,27 @@
   box-sizing: border-box;
 }
 
+/* 터치스크린에서 스크롤·확대·텍스트 선택·길게 누르기 메뉴가 끼어들지 않게 한다. */
+html,
 body {
   margin: 0;
-  background-color: #f5f0e8;
+  height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: #efe5d6;
 }
 
 #app {
-  width: 100vw;
-  height: 100vh;
+  position: fixed;
+  inset: 0;
 }
 
 canvas {
