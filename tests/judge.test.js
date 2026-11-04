@@ -27,9 +27,11 @@ function solveHoles(goal, radii) {
 for (const goal of LEVELS) {
   const solution = (r) => [r, solveHoles(goal, r), goal.patterns?.none ? [] : [STROKE]];
 
-  test(`${goal.id}: 예시 조건 표시와 레벨 이름`, () => {
-    assert.equal(goal.example, true);
-    assert.ok(goal.name && goal.intro.length > 0);
+  test(`${goal.id}: 레벨 이름·설명과 조건 줄(모양·구멍·무늬마다 한 줄, 요약 문장)`, () => {
+    assert.ok(goal.name && goal.description && goal.intro.length > 0);
+    const labels = J.buildChecks(goal).map((c) => c.label);
+    const expected = [goal.shapeText, goal.holes?.text, goal.patterns?.none ? '무늬가 없어요' : undefined].filter(Boolean);
+    assert.deepEqual(labels, expected);
   });
 
   test(`${goal.id}: guide 가 반지름 범위 안`, () => {
@@ -64,15 +66,14 @@ for (const goal of LEVELS) {
       assert.ok(!wr.pass && wr.results.some((r) => r.hint?.includes(goal.holes.band.label)));
     });
 
-    test(`${goal.id}: 구멍이 많으면 '많아요' 안내`, () => {
+    test(`${goal.id}: 구멍이 모자라면 '더 뚫어' 안내`, () => {
       const checks = J.buildChecks(goal);
       const guide = J.guideRadii(goal);
-      const holes = solveHoles(goal, guide);
-      const extra = { ...holes[0], theta: holes[0].theta + 0.05 + Math.PI / 7 };
-      const er = J.judge(checks, guide, [...holes, extra, { ...extra, theta: extra.theta + 0.5 }, { ...extra, theta: extra.theta + 1 }]);
-      const countRes = er.results[checks.findIndex((c) => c.label === '구멍 개수')];
-      assert.equal(countRes.ok, false);
-      assert.ok(countRes.hint.includes('많아요'));
+      const holes = solveHoles(goal, guide).slice(1);
+      const res = J.judge(checks, guide, holes);
+      const holeRes = res.results[checks.findIndex((c) => c.label === goal.holes.text)];
+      assert.equal(holeRes.ok, false);
+      assert.match(holeRes.hint, /1개 더 뚫어/);
     });
   }
 
@@ -98,21 +99,33 @@ for (const goal of LEVELS) {
   });
 }
 
-test('허용 오차 경계: 레벨 1의 입구 비율 0.69 통과, 0.72 는 좁혀, 0.48 은 넓혀', () => {
+test('허용 오차 경계: 레벨 1 모양 줄 — 입구 비율 0.74 통과, 0.77 은 좁혀, 0.43 은 넓혀', () => {
   const checks = J.buildChecks(LEVELS[0]);
-  const idx = checks.findIndex((c) => c.label.startsWith('입구'));
+  const shape = checks[0];
   const base = J.guideRadii(LEVELS[0]);
   const body = J.measure(base).body;
   const at = (ratio) => {
     const r = base.slice();
     r[P.RINGS - 1] = ratio * body;
-    return checks[idx].test({ radii: r, holes: [], m: J.measure(r) });
+    return shape.test({ radii: r, holes: [], patterns: [], m: J.measure(r) });
   };
-  assert.equal(at(0.69).ok, true);
-  assert.equal(at(0.72).ok, false);
-  assert.ok(at(0.72).hint.includes('좁혀'));
-  assert.equal(at(0.48).ok, false);
-  assert.ok(at(0.48).hint.includes('넓혀'));
+  assert.equal(at(0.74).ok, true);
+  assert.equal(at(0.77).ok, false);
+  assert.ok(at(0.77).hint.includes('좁혀'));
+  assert.equal(at(0.43).ok, false);
+  assert.ok(at(0.43).hint.includes('넓혀'));
+});
+
+test("구멍 'N개 이상'은 많이 뚫어도 통과한다", () => {
+  const goal = { guide: Array(11).fill(0.9), shape: [], holes: { text: '구멍이 있어요', count: [2, Infinity] } };
+  const r = J.guideRadii(goal);
+  const holes = [0, 1.2, 2.4, -1.2].map((theta) => ({ y: 1, theta, rho: 0.05, size: 'small' }));
+  assert.equal(J.judge(J.buildChecks(goal), r, holes).pass, true);
+});
+
+test('요약 문장이 없으면 바로 알려 준다', () => {
+  assert.throws(() => J.buildChecks({ id: 'x', guide: Array(11).fill(0.7), shape: [{ feature: 'bodyWidth', target: 0.7, tolerance: 0.1 }] }), /shapeText/);
+  assert.throws(() => J.buildChecks({ id: 'x', guide: Array(11).fill(0.7), shape: [], holes: { count: 1 } }), /holes\.text/);
 });
 
 test('원통이면 가장 볼록한 높이는 몸통 구간 가운데', () => {

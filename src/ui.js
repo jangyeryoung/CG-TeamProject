@@ -31,17 +31,19 @@ const DEPENDS = {
   patternKind: ['options'],
   zoom: ['options'],
   canUndo: ['toolbar'],
-  goal: ['goal', 'chart'],
-  goalIndex: ['goal'],
-  goalCount: ['goal'],
+  goal: ['title', 'goal', 'chart'],
   checks: ['goal'],
+  live: ['goal'],
   radii: ['chart'],
   holes: ['chart'],
   guide: ['chart'],
   hint: ['hint'],
 };
 
-const HEADER_H = 36; // 목표·결과 패널 머리(예시 배지 + 레벨) 높이
+const SIDE_W = 200; // 제작 화면 오른쪽 열(힌트·제출 버튼) 너비
+// 제작 화면에만 있는 패널(결과창·글 화면에서는 숨긴다)
+const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'submit'];
+const HEADER_H = 36; // 결과 패널 머리('레벨 n / 3 · 이름') 높이
 
 const PLANE = new THREE.PlaneGeometry(1, 1);
 const measureCtx = document.createElement('canvas').getContext('2d');
@@ -191,6 +193,23 @@ const ICONS = {
     ctx.lineTo(x, y + r * 0.5);
     ctx.stroke();
   },
+  // 전구: 둥근 유리 + 아래 받침 두 줄
+  bulb(ctx, cx, cy, size) {
+    const r = size * 0.22;
+    const y = cy - size * 0.1;
+    ctx.beginPath();
+    ctx.arc(cx, y, r, Math.PI * 0.8, Math.PI * 2.2);
+    ctx.lineTo(cx + r * 0.45, y + r * 1.3);
+    ctx.lineTo(cx - r * 0.45, y + r * 1.3);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.4, y + r * 1.65);
+    ctx.lineTo(cx + r * 0.4, y + r * 1.65);
+    ctx.moveTo(cx - r * 0.25, y + r * 1.95);
+    ctx.lineTo(cx + r * 0.25, y + r * 1.95);
+    ctx.stroke();
+  },
   left(ctx, cx, cy, size) {
     arcArrow(ctx, cx, cy + size * 0.05, size * 0.32, -0.15 * Math.PI, -0.95 * Math.PI, size);
   },
@@ -239,6 +258,8 @@ export class CanvasUI {
       goalIndex: 0,
       goalCount: 1,
       checks: [],
+      live: null, // 지금 모양으로 계산한 판정 { pass, results } — 힌트의 체크 표시
+      hintOpen: false,
       radii: null,
       guide: null,
       holes: [],
@@ -257,8 +278,11 @@ export class CanvasUI {
     this.panels = {
       toolbar: P(1, (c, r) => this.drawToolbar(c, r)),
       options: P(1, (c, r) => this.drawOptions(c, r)),
-      goal: P(1, (c, r) => this.drawGoal(c, r)),
-      chart: P(2, (c, r) => this.drawChart(c, r)),
+      hintBtn: P(1, (c, r) => this.drawButtons(c, r, 'hintBtn')),
+      goal: P(2, (c, r) => this.drawHintPanel(c, r)),
+      chart: P(3, (c, r) => this.drawChart(c, r)),
+      submit: P(1, (c, r) => this.drawButtons(c, r, 'submit')),
+      title: P(1, (c, r) => this.drawTitle(c, r)),
       hint: P(1, (c, r) => this.drawHint(c, r)),
       nav: P(1, (c, r) => this.drawButtons(c, r, 'nav')),
       result: P(1, (c, r) => this.drawResult(c, r)),
@@ -272,8 +296,8 @@ export class CanvasUI {
   update(patch) {
     Object.assign(this.state, patch);
     for (const key of Object.keys(patch)) for (const p of DEPENDS[key] ?? []) this.panels[p].dirty = true;
-    // 도구(구멍 크기 버튼 표시)와 목표(글 길이)는 배치를 바꾼다.
-    if (this.W && ('tool' in patch || 'goal' in patch || 'hint' in patch)) this.layout(this.W, this.H, this.dpr);
+    // 도구(옵션 패널), 목표·조건(힌트 드롭다운 높이), 힌트 펼침은 배치를 바꾼다.
+    if (this.W && ['tool', 'goal', 'checks', 'hint', 'hintOpen'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
   }
 
   toast(text) {
@@ -332,7 +356,7 @@ export class CanvasUI {
     this.placeCountdown();
 
     if (this.text) {
-      for (const p of ['toolbar', 'options', 'goal', 'chart', 'hint', 'nav', 'result']) this.panels[p].place(null, dpr);
+      for (const p of [...MAKE_PANELS, 'result']) this.panels[p].place(null, dpr);
       this.toastAnchor = null;
       this.placeToast();
       this.free = { x: 0, y: 0, w: W, h: H };
@@ -347,37 +371,47 @@ export class CanvasUI {
     const optW = S(150);
     // 옵션 패널 자리는 항상 비워 둬 도자기 위치가 흔들리지 않게 한다. 결과창에서는 툴바가 없으므로 비우지 않는다.
     const left = this.result ? m : tool.x + tool.w + S(8) + optW + m;
-    let goal;
-    let area;
-    if (portrait) {
-      const gh = Math.round(H * 0.38);
-      goal = { x: left, y: H - m - gh, w: W - left - m, h: gh };
-      area = { x: left, y: m, w: W - left - m, h: goal.y - 2 * m };
-    } else {
-      goal = { x: W - m - S(340), y: m, w: S(340), h: H - 2 * m };
-      area = { x: left, y: m, w: goal.x - left - m, h: H - 2 * m };
-    }
-
     if (this.result) {
-      for (const p of ['toolbar', 'options', 'goal', 'chart', 'hint', 'nav']) this.panels[p].place(null, dpr);
-      this.layoutResult(goal, S);
-      this.panels.result.place(goal, dpr);
+      // 결과창: 가로 화면은 오른쪽 세로 패널, 세로 화면은 아래쪽 패널
+      let panel;
+      let area;
+      if (portrait) {
+        const ph = Math.round(H * 0.38);
+        panel = { x: left, y: H - m - ph, w: W - left - m, h: ph };
+        area = { x: left, y: m, w: W - left - m, h: panel.y - 2 * m };
+      } else {
+        panel = { x: W - m - S(340), y: m, w: S(340), h: H - 2 * m };
+        area = { x: left, y: m, w: panel.x - left - m, h: H - 2 * m };
+      }
+      for (const p of MAKE_PANELS) this.panels[p].place(null, dpr);
+      this.layoutResult(panel, S);
+      this.panels.result.place(panel, dpr);
       this.toastAnchor = { cx: area.x + area.w / 2, bottom: area.y + area.h, maxW: area.w };
       this.placeToast();
       this.free = area;
       return this.free;
     }
     this.panels.result.place(null, dpr);
+    // 제작 화면: 오른쪽 열에는 힌트 버튼(위)과 제출 버튼(아래)만 둔다. 펼친 힌트는 도자기 영역 위에 겹친다.
+    const area = { x: left, y: m, w: W - left - m - S(SIDE_W) - m, h: H - 2 * m };
 
-    // 상단 안내
-    const hintW = Math.min(area.w, S(640));
+    // 왼쪽 위: 무엇을 만들지(레벨 번호, 토기 이름, 설명 한두 문장)
+    const titleW = Math.min(S(300), Math.round(area.w * 0.45));
+    const titlePad = S(14);
+    setFont(measureCtx, S(16), 500);
+    this.titleDesc = wrapText(measureCtx, this.state.goal?.description ?? '', titleW - 2 * titlePad);
+    const title = { x: area.x, y: area.y, w: titleW, h: titlePad * 2 + S(20) + S(32) + this.titleDesc.length * S(23) };
+
+    // 그 오른쪽 남은 자리: 도구 안내
+    const hintLeft = title.x + title.w + S(12);
+    const hintW = Math.min(area.x + area.w - hintLeft, S(640));
     const hintPad = S(14);
     setFont(measureCtx, S(17), 500);
     this.hintLines = wrapText(measureCtx, this.state.hint.text, hintW - 2 * hintPad);
     setFont(measureCtx, S(14), 500);
     this.hintSubLines = wrapText(measureCtx, this.state.hint.sub, hintW - 2 * hintPad);
     const hint = {
-      x: Math.round(area.x + (area.w - hintW) / 2),
+      x: hintLeft,
       y: area.y,
       w: hintW,
       h: hintPad * 2 + S(26) + this.hintLines.length * S(24) + this.hintSubLines.length * S(20),
@@ -391,15 +425,15 @@ export class CanvasUI {
     this.addButton('rotate:right', 'nav', { x: nav.x + nb + gap, y: nav.y, w: nb, h: nb }, { icon: 'right', round: true });
     this.toastAnchor = { cx: area.x + area.w / 2, bottom: nav.y - m, maxW: area.w };
 
-    this.free = { x: area.x, y: hint.y + hint.h, w: area.w, h: nav.y - (hint.y + hint.h) };
+    const top = Math.max(title.y + title.h, hint.y + hint.h);
+    this.free = { x: area.x, y: top, w: area.w, h: nav.y - top };
 
     this.layoutToolbar(tool, S);
     const options = this.layoutOptions(tool, optW, S, m);
-    this.layoutGoal(goal, S, portrait);
+    this.layoutHint(S, m, hint.y + hint.h);
     this.panels.toolbar.place(tool, dpr);
     this.panels.options.place(options, dpr);
-    this.panels.goal.place(goal, dpr);
-    this.panels.chart.place(this.chartRect, dpr);
+    this.panels.title.place(title, dpr);
     this.panels.hint.place(hint, dpr);
     this.panels.nav.place(nav, dpr);
     this.placeToast();
@@ -459,44 +493,33 @@ export class CanvasUI {
     return r;
   }
 
-  layoutGoal(r, S, portrait) {
-    const { goal } = this.state;
-    const pad = S(18);
-    const hb = S(HEADER_H);
-    const chartW = portrait ? Math.min(S(240), Math.round(r.w * 0.42)) : r.w - 2 * pad;
-    const textX = r.x + pad;
-    const textW = portrait ? r.w - 3 * pad - chartW : r.w - 2 * pad;
-
-    const g = { pad, textX, textW, s: S };
-    let y = r.y + pad + hb + S(12);
-    g.titleY = y;
-    setFont(measureCtx, S(24), 700);
-    g.title = wrapText(measureCtx, goal?.title ?? '', textW);
-    y += g.title.length * S(31) + S(4);
-    g.noteY = y;
-    setFont(measureCtx, S(14), 600);
-    g.note = goal?.example ? wrapText(measureCtx, '※ 실제 유물 기준이 아닌 동작 확인용 예시 목표예요.', textW) : [];
-    y += g.note.length * S(20) + S(8);
-    g.descY = y;
-    setFont(measureCtx, S(16), 400);
-    g.desc = wrapText(measureCtx, goal?.description ?? '', textW);
-    y += g.desc.length * S(23) + S(12);
-
-    const sh = S(72);
-    const submit = portrait
-      ? { x: r.x + r.w - pad - chartW, y: r.y + r.h - pad - sh, w: chartW, h: sh }
-      : { x: textX, y: r.y + r.h - pad - sh, w: textW, h: sh };
-    this.addButton('submit', 'goal', submit, { label: '제출하기', primary: true });
-    if (portrait) {
-      const top = r.y + pad + hb + S(12);
-      this.chartRect = { x: submit.x, y: top, w: chartW, h: submit.y - S(12) - top };
-    } else {
-      this.chartRect = { x: textX, y, w: chartW, h: S(170) };
-      y += this.chartRect.h + S(14);
+  // 오른쪽 위 힌트 버튼(누르면 펼치고 접음), 그 아래 드롭다운(단면 그림 + 조건 줄), 오른쪽 아래 제출 버튼
+  // hintBottom: 위쪽 안내 글의 아래 끝 — 펼친 드롭다운이 안내 글을 가리지 않게 그 아래에서 시작한다.
+  layoutHint(S, m, hintBottom) {
+    const { W, H, dpr } = this;
+    const btn = { x: W - m - S(124), y: m, w: S(124), h: S(76) };
+    const submit = { x: W - m - S(SIDE_W), y: H - m - S(72), w: S(SIDE_W), h: S(72) };
+    this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'bulb' });
+    this.addButton('submit', 'submit', submit, { label: '제출하기', primary: true });
+    this.panels.hintBtn.place(btn, dpr);
+    this.panels.submit.place(submit, dpr);
+    if (!this.state.hintOpen) {
+      this.panels.goal.place(null, dpr);
+      this.panels.chart.place(null, dpr);
+      return;
     }
-    g.listY = y;
-    g.listBottom = portrait ? r.y + r.h - pad : submit.y - S(10);
-    this.goalLayout = g;
+    const pad = S(16);
+    const w = Math.min(S(320), W - 2 * m);
+    const textW = w - 2 * pad - S(34);
+    const chartH = S(190);
+    setFont(measureCtx, S(19), 700);
+    const lines = this.state.checks.map((c) => wrapText(measureCtx, c.label, textW));
+    const listH = lines.reduce((h, l) => h + l.length * S(27) + S(14), 0);
+    const top = Math.max(btn.y + btn.h, hintBottom) + S(10);
+    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad, submit.y - S(10) - top) };
+    this.hintLayout = { pad, textW, lines, listY: pad + chartH + S(16) };
+    this.panels.goal.place(r, dpr);
+    this.panels.chart.place({ x: r.x + pad, y: r.y + pad, w: w - 2 * pad, h: chartH }, dpr);
   }
 
   // 결과창: 머리, 제목, 조건 체크리스트(넘치면 잘림), 아래에 재시작·다음 레벨 버튼
@@ -570,6 +593,7 @@ export class CanvasUI {
 
   isSelected(b) {
     const { tool, holeSize, patternKind } = this.state;
+    if (b.id === 'hint:toggle') return this.state.hintOpen;
     return b.id === `tool:${tool}` || b.id === `size:${holeSize}` || b.id === `pattern:${patternKind}`;
   }
 
@@ -581,7 +605,7 @@ export class CanvasUI {
   covers(x, y) {
     if (this.text || this.result) return true;
     if (this.buttonAt(x, y)) return true;
-    return ['toolbar', 'options', 'goal', 'hint'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
+    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'submit'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
   }
 
   pointerDown(x, y) {
@@ -761,6 +785,24 @@ export class CanvasUI {
     ctx.stroke();
   }
 
+  // 왼쪽 위 제목 카드: 레벨 번호, 토기 이름, 무엇을 만드는지
+  drawTitle(ctx, r) {
+    const s = this.s;
+    const pad = 14 * s;
+    const { goal, goalIndex, goalCount } = this.state;
+    this.drawPanelBg(ctx, r, 18 * s);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COLOR.sub;
+    setFont(ctx, 14 * s, 700);
+    ctx.fillText(`레벨 ${goalIndex + 1} / ${goalCount}`, pad, pad);
+    ctx.fillStyle = COLOR.accent;
+    setFont(ctx, 24 * s, 800);
+    ctx.fillText(goal?.name ?? '', pad, pad + 20 * s);
+    ctx.fillStyle = COLOR.ink;
+    setFont(ctx, 16 * s, 500);
+    drawLines(ctx, this.titleDesc, pad, pad + 52 * s, 23 * s);
+  }
+
   drawHint(ctx, r) {
     const s = this.s;
     const pad = 14 * s;
@@ -777,39 +819,26 @@ export class CanvasUI {
     drawLines(ctx, this.hintSubLines, pad, y, 20 * s);
   }
 
-  // 패널 머리: 예시 배지 + '레벨 n / 3 · 이름' (x, y 는 패널 기준)
+  // 결과 패널 머리: '레벨 n / 3 · 이름' (x, y 는 패널 기준)
   drawHeader(ctx, x, y) {
     const s = this.s;
     const { goal, goalIndex, goalCount } = this.state;
-    const cy = y + (HEADER_H * s) / 2;
-    if (goal?.example) {
-      setFont(ctx, 15 * s, 800);
-      const label = '예시 목표';
-      const w = ctx.measureText(label).width + 24 * s;
-      roundRect(ctx, x, cy - 15 * s, w, 30 * s, 15 * s);
-      ctx.fillStyle = COLOR.example;
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, x + w / 2, cy - 9 * s);
-      x += w + 10 * s;
-    }
     ctx.fillStyle = COLOR.sub;
     ctx.textAlign = 'left';
     setFont(ctx, 16 * s, 700);
-    ctx.fillText(`레벨 ${goalIndex + 1} / ${goalCount} · ${goal?.name ?? ''}`, x, cy - 9 * s);
+    ctx.fillText(`레벨 ${goalIndex + 1} / ${goalCount} · ${goal?.name ?? ''}`, x, y + (HEADER_H * s) / 2 - 9 * s);
   }
 
-  // 조건 한 줄: 상태 표시(✓ 통과, ✗ 실패, 빈 원 = 아직/판단 안 함) + 이름·기준, 실패면 아래에 고칠 방향.
-  // 다음 항목의 y 를 돌려준다.
-  drawCheck(ctx, c, res, x, y, w) {
+  // 조건 한 줄: 상태 표시(✓ 통과, ✗ 실패, 빈 원 = 아직) + 요약 문장. 색만이 아니라 모양으로도 구분한다.
+  // showHint 이면 실패한 줄 아래에 고칠 방향을 쓴다(결과창). 다음 줄의 y 를 돌려준다.
+  drawCheck(ctx, c, res, x, y, w, showHint) {
     const s = this.s;
     const status = res?.ok;
-    const ix = x + 11 * s;
-    const iy = y + 11 * s;
+    const ix = x + 12 * s;
+    const iy = y + 12 * s;
     ctx.lineWidth = 2.5 * s;
     ctx.beginPath();
-    ctx.arc(ix, iy, 10 * s, 0, Math.PI * 2);
+    ctx.arc(ix, iy, 11 * s, 0, Math.PI * 2);
     if (status === true) {
       ctx.fillStyle = COLOR.ok;
       ctx.fill();
@@ -833,64 +862,35 @@ export class CanvasUI {
       ctx.strokeStyle = COLOR.line;
       ctx.stroke();
     }
-    // 이름과 기준을 한 줄에 쓰고, 넘치면 기준을 다음 줄로 내린다.
-    const tx = x + 30 * s;
-    const tw = w - 30 * s;
+    const tx = x + 34 * s;
+    const tw = w - 34 * s;
     ctx.textAlign = 'left';
     ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 16 * s, 700);
-    ctx.fillText(c.label, tx, y + 1 * s);
-    const labelW = ctx.measureText(c.label).width + 8 * s;
-    ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 14 * s, 500);
-    if (labelW + ctx.measureText(c.detail).width <= tw) {
-      ctx.fillText(c.detail, tx + labelW, y + 3 * s);
-      y += 32 * s;
-    } else {
-      y = drawLines(ctx, wrapText(ctx, c.detail, tw), tx, y + 22 * s, 18 * s) + 8 * s;
-    }
-    if (status === false) {
+    setFont(ctx, 19 * s, 700);
+    y = drawLines(ctx, wrapText(ctx, c.label, tw), tx, y + 1 * s, 27 * s) + 14 * s;
+    if (showHint && status === false) {
       ctx.fillStyle = COLOR.bad;
       setFont(ctx, 15 * s, 600);
-      y = drawLines(ctx, wrapText(ctx, res.hint, tw), tx, y - 4 * s, 21 * s) + 10 * s;
+      y = drawLines(ctx, wrapText(ctx, res.hint, tw), tx, y - 8 * s, 21 * s) + 10 * s;
     }
     return y;
   }
 
-  drawGoal(ctx, r) {
+  // 힌트 드롭다운: 위에 단면 그림(chart 패널이 덮음), 아래에 조건 줄. 체크는 지금 모양 기준으로 바로 바뀐다.
+  drawHintPanel(ctx, r) {
     const s = this.s;
-    const g = this.goalLayout;
-    const { checks } = this.state;
-    const ox = r.x;
-    const oy = r.y;
-    this.drawPanelBg(ctx, r, 20 * s);
-    this.drawHeader(ctx, g.pad, g.pad);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 24 * s, 700);
-    drawLines(ctx, g.title, g.textX - ox, g.titleY - oy, g.s(31));
-    ctx.fillStyle = COLOR.example;
-    setFont(ctx, 14 * s, 600);
-    drawLines(ctx, g.note, g.textX - ox, g.noteY - oy, g.s(20));
-    ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 16 * s, 400);
-    drawLines(ctx, g.desc, g.textX - ox, g.descY - oy, g.s(23));
-
-    // 조건 목록
+    const L = this.hintLayout;
+    const { checks, live } = this.state;
+    this.drawPanelBg(ctx, r, 18 * s);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, g.listY - oy, r.w, g.listBottom - g.listY);
+    ctx.rect(0, L.listY, r.w, r.h - L.listY);
     ctx.clip();
-    let y = g.listY - oy;
-    ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 15 * s, 800);
-    ctx.fillText('만들어야 할 조건', g.textX - ox, y);
-    y += 26 * s;
-    for (const c of checks) y = this.drawCheck(ctx, c, null, g.textX - ox, y, g.textW);
+    let y = L.listY;
+    checks.forEach((c, i) => {
+      y = this.drawCheck(ctx, c, live?.results[i], L.pad, y, r.w - 2 * L.pad, false);
+    });
     ctx.restore();
-
-    this.drawButtons(ctx, r, 'goal');
   }
 
   // 목표 모양(점선)과 지금 모양(색)을 옆에서 본 단면으로 비교한다.
@@ -995,7 +995,7 @@ export class CanvasUI {
     ctx.clip();
     let y = L.listY - r.y;
     checks.forEach((c, i) => {
-      y = this.drawCheck(ctx, c, results[i], L.pad, y, L.textW);
+      y = this.drawCheck(ctx, c, results[i], L.pad, y, L.textW, true);
     });
     ctx.restore();
 
