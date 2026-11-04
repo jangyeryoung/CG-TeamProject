@@ -8,21 +8,28 @@ import { PATTERN_KINDS } from './patterns.js';
 // 패널마다 2D 캔버스에 그린 그림을 텍스처로 올리고, 픽셀 단위 직교 카메라로 3D 장면 위에 덮는다.
 // 내용이 바뀐 패널만 다시 그린다. 버튼 판정도 같은 캔버스의 포인터 좌표로 한다.
 
+// 선사시대 공방 분위기: 빚은 점토판 같은 크림색 패널, 짙은 흙빛 글자, 테라코타 강조
 const COLOR = {
-  panel: 'rgba(255, 250, 243, 0.94)',
-  line: '#dcc7a8',
-  ink: '#3b2a1e',
-  sub: '#7d6652',
+  panel: 'rgba(250, 238, 216, 0.96)', // 점토판 면
+  panelEdge: '#b98b5e', // 점토판 아래 턱
+  line: '#8a5a36', // 테두리
+  ink: '#3b2416',
+  sub: '#6e4e35',
   accent: '#b4562c',
-  accentDark: '#8e3f1d',
-  button: '#fff7ec',
-  pressed: '#efd9bd',
-  ok: '#2e8a4a',
-  bad: '#c43d2f',
-  example: '#d9811a',
+  accentDark: '#7f3518',
+  onAccent: '#fff6e8',
+  button: '#fff7ea',
+  buttonEdge: '#c9a477',
+  pressed: '#f1dcbf',
+  ok: '#3e8e41',
+  bad: '#c0392b',
+  example: '#c9741a',
   clay: '#c07a50',
-  card: '#fffdf9',
+  card: '#fffaf1',
+  toast: 'rgba(59, 36, 22, 0.94)',
 };
+const LEDGE = 5; // 점토판·버튼 아래 턱 두께(기준 배율 px)
+const HINT_ICON = 44; // 도구 안내의 아이콘 표찰 지름
 
 // 상태 항목이 바뀌면 다시 그릴 패널
 const DEPENDS = {
@@ -400,21 +407,22 @@ export class CanvasUI {
     const titlePad = S(14);
     setFont(measureCtx, S(16), 500);
     this.titleDesc = wrapText(measureCtx, this.state.goal?.description ?? '', titleW - 2 * titlePad);
-    const title = { x: area.x, y: area.y, w: titleW, h: titlePad * 2 + S(20) + S(32) + this.titleDesc.length * S(23) };
+    const title = { x: area.x, y: area.y, w: titleW, h: titlePad * 2 + S(20) + S(32) + this.titleDesc.length * S(23) + S(LEDGE) };
 
     // 그 오른쪽 남은 자리: 도구 안내
     const hintLeft = title.x + title.w + S(12);
     const hintW = Math.min(area.x + area.w - hintLeft, S(640));
     const hintPad = S(14);
     setFont(measureCtx, S(17), 500);
-    this.hintLines = wrapText(measureCtx, this.state.hint.text, hintW - 2 * hintPad);
-    setFont(measureCtx, S(14), 500);
-    this.hintSubLines = wrapText(measureCtx, this.state.hint.sub, hintW - 2 * hintPad);
+    const hintTextW = hintW - 2 * hintPad - S(HINT_ICON + 12);
+    this.hintLines = wrapText(measureCtx, this.state.hint.text, hintTextW);
+    setFont(measureCtx, S(15), 500);
+    this.hintSubLines = wrapText(measureCtx, this.state.hint.sub, hintTextW);
     const hint = {
       x: hintLeft,
       y: area.y,
       w: hintW,
-      h: hintPad * 2 + S(26) + this.hintLines.length * S(24) + this.hintSubLines.length * S(20),
+      h: hintPad * 2 + S(26) + this.hintLines.length * S(24) + this.hintSubLines.length * S(20) + S(LEDGE),
     };
 
     // 하단 회전 버튼
@@ -512,11 +520,11 @@ export class CanvasUI {
     const w = Math.min(S(320), W - 2 * m);
     const textW = w - 2 * pad - S(34);
     const chartH = S(190);
-    setFont(measureCtx, S(19), 700);
+    setFont(measureCtx, S(20), 'display');
     const lines = this.state.checks.map((c) => wrapText(measureCtx, c.label, textW));
     const listH = lines.reduce((h, l) => h + l.length * S(27) + S(14), 0);
     const top = Math.max(btn.y + btn.h, hintBottom) + S(10);
-    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad, submit.y - S(10) - top) };
+    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad + S(LEDGE), submit.y - S(10) - top) };
     this.hintLayout = { pad, textW, lines, listY: pad + chartH + S(16) };
     this.panels.goal.place(r, dpr);
     this.panels.chart.place({ x: r.x + pad, y: r.y + pad, w: w - 2 * pad, h: chartH }, dpr);
@@ -532,7 +540,7 @@ export class CanvasUI {
     this.addButton('result:next', 'result', { x: r.x + r.w - pad - bw, y: by, w: bw, h: bh }, { label: this.state.goalIndex + 1 >= this.state.goalCount ? '마치기' : '다음 레벨', primary: true });
     const textW = r.w - 2 * pad;
     const titleY = r.y + pad + S(HEADER_H) + S(12);
-    setFont(measureCtx, S(26), 800);
+    setFont(measureCtx, S(28), 'display');
     const title = wrapText(measureCtx, this.result.pass ? '성공! 멋진 토기예요' : '아쉬워요! 다시 만들어 볼까요?', textW);
     const listY = titleY + title.length * S(34) + S(12);
     this.resultLayout = { pad, textW, title, titleY, listY, listBottom: by - S(10) };
@@ -543,9 +551,9 @@ export class CanvasUI {
     const { title, line, button, skip } = this.text;
     const textW = Math.min(r.w - 2 * S(48), S(960));
     const t = { titleSize: S(button ? 64 : 26), titleLH: S(button ? 82 : 36), lineSize: S(40), lineLH: S(58) };
-    setFont(measureCtx, t.titleSize, 800);
+    setFont(measureCtx, t.titleSize, 'display');
     t.title = wrapText(measureCtx, title, textW);
-    setFont(measureCtx, t.lineSize, 700);
+    setFont(measureCtx, t.lineSize, 'display');
     t.line = line ? wrapText(measureCtx, line, textW) : [];
     const bh = S(104);
     const lineH = t.line.length ? S(24) + t.line.length * t.lineLH : 0;
@@ -572,7 +580,7 @@ export class CanvasUI {
       return;
     }
     const S = (v) => Math.round(v * this.s);
-    setFont(measureCtx, S(17), 600);
+    setFont(measureCtx, S(18), 'display');
     const maxW = Math.min(this.toastAnchor.maxW, S(560));
     this.toastLines = wrapText(measureCtx, this.toastText, maxW - S(40));
     const w = Math.min(maxW, Math.max(...this.toastLines.map((l) => measureCtx.measureText(l).width)) + S(40));
@@ -663,12 +671,18 @@ export class CanvasUI {
   }
 
   // ── 그리기 ────────────────────────────────────────────────────
+  // 점토판: 아래에 짙은 턱을 깔고 그 위에 면을 그려 살짝 도드라져 보이게 한다.
   drawPanelBg(ctx, r, radius) {
-    roundRect(ctx, 1, 1, r.w - 2, r.h - 2, radius);
+    const s = this.s;
+    const L = LEDGE * s;
+    roundRect(ctx, 1, 1 + L, r.w - 2, r.h - 2 - L, radius);
+    ctx.fillStyle = COLOR.panelEdge;
+    ctx.fill();
+    roundRect(ctx, 1, 1, r.w - 2, r.h - 2 - L, radius);
     ctx.fillStyle = COLOR.panel;
     ctx.fill();
     ctx.strokeStyle = COLOR.line;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5 * s;
     ctx.stroke();
   }
 
@@ -679,36 +693,51 @@ export class CanvasUI {
   drawButton(ctx, b, origin) {
     const s = this.s;
     const x = b.x - origin.x;
-    const y = b.y - origin.y;
+    let y = b.y - origin.y;
     const enabled = this.isEnabled(b);
     const selected = this.isSelected(b);
     const pressed = this.pressed === b;
     ctx.save();
-    if (!enabled) ctx.globalAlpha = 0.35;
+    if (!enabled) ctx.globalAlpha = 0.4;
     const filled = selected || b.primary;
-    roundRect(ctx, x, y, b.w, b.h, b.round ? b.w / 2 : 14 * s);
-    ctx.fillStyle = filled ? (pressed ? COLOR.accentDark : COLOR.accent) : pressed ? COLOR.pressed : COLOR.button;
+    // 누르기 전에는 아래 턱이 보이고, 누르면 면이 턱만큼 내려가 눌린 느낌을 준다.
+    const L = LEDGE * s;
+    const faceH = b.h - L;
+    const faceW = b.round ? faceH : b.w; // 둥근 버튼은 면을 정원으로
+    const fx = x + (b.w - faceW) / 2;
+    const radius = b.round ? faceH / 2 : 16 * s;
+    const tall = b.h >= 90 * s;
+    const down = pressed && enabled ? L : 0;
+    if (!down) {
+      roundRect(ctx, fx, y + L, faceW, faceH, radius);
+      ctx.fillStyle = filled ? COLOR.accentDark : COLOR.buttonEdge;
+      ctx.fill();
+    }
+    roundRect(ctx, fx, y + down, faceW, faceH, radius);
+    ctx.fillStyle = filled ? (down ? COLOR.accentDark : COLOR.accent) : pressed ? COLOR.pressed : COLOR.button;
     ctx.fill();
-    ctx.lineWidth = selected ? 4 * s : 2 * s;
+    ctx.lineWidth = 2.5 * s;
     ctx.strokeStyle = filled ? COLOR.accentDark : COLOR.line;
     ctx.stroke();
+    // 아래의 글자·아이콘 위치 계산은 면(faceH) 기준으로 한다.
+    b = { ...b, h: faceH };
+    y += down;
 
-    const fg = filled ? '#ffffff' : COLOR.ink;
+    const fg = filled ? COLOR.onAccent : COLOR.ink;
     ctx.fillStyle = fg;
     ctx.strokeStyle = fg;
     ctx.lineWidth = 3 * s;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.textAlign = 'center';
-    const tall = b.h >= 90 * s;
     if (b.icon && b.label && tall) {
       ICONS[b.icon](ctx, x + b.w / 2, y + b.h * 0.4, b.h * 0.5);
-      setFont(ctx, 19 * s, 700);
-      ctx.fillText(b.label, x + b.w / 2, y + b.h * 0.72);
+      setFont(ctx, 20 * s, 'display');
+      ctx.fillText(b.label, x + b.w / 2, y + b.h * 0.7);
     } else if (b.icon && b.label) {
       ICONS[b.icon](ctx, x + b.w / 2, y + b.h * 0.36, b.h * 0.5);
-      setFont(ctx, 15 * s, 700);
-      ctx.fillText(b.label, x + b.w / 2, y + b.h * 0.64);
+      setFont(ctx, 17 * s, 'display');
+      ctx.fillText(b.label, x + b.w / 2, y + b.h * 0.62);
     } else if (b.icon) {
       ICONS[b.icon](ctx, x + b.w / 2, y + b.h / 2, b.h * 0.8);
     } else if (b.dot || b.swatch) {
@@ -718,12 +747,12 @@ export class CanvasUI {
         ctx.arc(x + 26 * s, y + b.h / 2, b.dot * 150 * s, 0, Math.PI * 2);
         ctx.fill();
       }
-      setFont(ctx, 17 * s, 700);
+      setFont(ctx, 19 * s, 'display');
       ctx.textAlign = 'left';
       ctx.fillText(b.label, x + 48 * s, y + b.h / 2 - 10 * s);
     } else {
-      setFont(ctx, (b.big ? 36 : b.primary ? 22 : 19) * s, 800);
-      ctx.fillText(b.label, x + b.w / 2, y + b.h / 2 - (b.big ? 21 : b.primary ? 13 : 11) * s);
+      setFont(ctx, (b.big ? 38 : b.primary ? 25 : 20) * s, 'display');
+      ctx.fillText(b.label, x + b.w / 2, y + b.h / 2 - (b.big ? 20 : b.primary ? 13 : 11) * s);
     }
     ctx.restore();
   }
@@ -733,8 +762,8 @@ export class CanvasUI {
     this.drawPanelBg(ctx, r, 20 * s);
     ctx.fillStyle = COLOR.sub;
     ctx.textAlign = 'center';
-    setFont(ctx, 15 * s, 700);
-    ctx.fillText('도구', r.w / 2, 14 * s);
+    setFont(ctx, 17 * s, 'display');
+    ctx.fillText('도구', r.w / 2, 12 * s);
     this.drawButtons(ctx, r, 'toolbar');
   }
 
@@ -743,7 +772,7 @@ export class CanvasUI {
     this.drawPanelBg(ctx, r, 20 * s);
     ctx.fillStyle = COLOR.sub;
     ctx.textAlign = 'center';
-    setFont(ctx, 15 * s, 700);
+    setFont(ctx, 17 * s, 'display');
     ctx.fillText({ hole: '구멍 크기', pattern: '무늬 모양', zoom: '배율' }[this.state.tool], r.w / 2, 10 * s);
     if (this.slider) this.drawSlider(ctx, r);
     this.drawButtons(ctx, r, 'options');
@@ -758,7 +787,7 @@ export class CanvasUI {
     const k = (this.state.zoom - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN);
     const ty = bt - k * (bt - t);
     ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 26 * s, 800);
+    setFont(ctx, 26 * s, 'display');
     ctx.fillText(`${this.state.zoom.toFixed(1)}배`, r.w / 2, 30 * s);
     ctx.fillStyle = COLOR.sub;
     setFont(ctx, 15 * s, 700);
@@ -792,12 +821,18 @@ export class CanvasUI {
     const { goal, goalIndex, goalCount } = this.state;
     this.drawPanelBg(ctx, r, 18 * s);
     ctx.textAlign = 'left';
-    ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 14 * s, 700);
-    ctx.fillText(`레벨 ${goalIndex + 1} / ${goalCount}`, pad, pad);
+    // 레벨 번호는 작은 테라코타 표찰로
+    const badge = `레벨 ${goalIndex + 1} / ${goalCount}`;
+    setFont(ctx, 14 * s, 'display');
+    const bw = ctx.measureText(badge).width + 16 * s;
+    roundRect(ctx, pad, pad - 2 * s, bw, 20 * s, 10 * s);
     ctx.fillStyle = COLOR.accent;
-    setFont(ctx, 24 * s, 800);
-    ctx.fillText(goal?.name ?? '', pad, pad + 20 * s);
+    ctx.fill();
+    ctx.fillStyle = COLOR.onAccent;
+    ctx.fillText(badge, pad + 8 * s, pad + 1 * s);
+    ctx.fillStyle = COLOR.accentDark;
+    setFont(ctx, 26 * s, 'display');
+    ctx.fillText(goal?.name ?? '', pad, pad + 22 * s);
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 16 * s, 500);
     drawLines(ctx, this.titleDesc, pad, pad + 52 * s, 23 * s);
@@ -807,16 +842,29 @@ export class CanvasUI {
     const s = this.s;
     const pad = 14 * s;
     this.drawPanelBg(ctx, r, 18 * s);
-    ctx.textAlign = 'left';
+    // 왼쪽에 지금 도구 아이콘을 둥근 표찰로 보여 준다.
+    const ir = (HINT_ICON / 2) * s;
+    ctx.beginPath();
+    ctx.arc(pad + ir, pad + ir, ir, 0, Math.PI * 2);
     ctx.fillStyle = COLOR.accent;
-    setFont(ctx, 19 * s, 800);
-    ctx.fillText(this.state.hint.title, pad, pad);
+    ctx.fill();
+    ctx.strokeStyle = COLOR.onAccent;
+    ctx.fillStyle = COLOR.onAccent;
+    ctx.lineWidth = 2.5 * s;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ICONS[this.state.tool]?.(ctx, pad + ir, pad + ir, ir * 1.6);
+    const tx = pad + HINT_ICON * s + 12 * s;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COLOR.accentDark;
+    setFont(ctx, 20 * s, 'display');
+    ctx.fillText(this.state.hint.title, tx, pad);
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 17 * s, 500);
-    let y = drawLines(ctx, this.hintLines, pad, pad + 26 * s, 24 * s);
+    let y = drawLines(ctx, this.hintLines, tx, pad + 26 * s, 24 * s);
     ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 14 * s, 500);
-    drawLines(ctx, this.hintSubLines, pad, y, 20 * s);
+    setFont(ctx, 15 * s, 500);
+    drawLines(ctx, this.hintSubLines, tx, y, 20 * s);
   }
 
   // 결과 패널 머리: '레벨 n / 3 · 이름' (x, y 는 패널 기준)
@@ -825,7 +873,7 @@ export class CanvasUI {
     const { goal, goalIndex, goalCount } = this.state;
     ctx.fillStyle = COLOR.sub;
     ctx.textAlign = 'left';
-    setFont(ctx, 16 * s, 700);
+    setFont(ctx, 17 * s, 'display');
     ctx.fillText(`레벨 ${goalIndex + 1} / ${goalCount} · ${goal?.name ?? ''}`, x, y + (HEADER_H * s) / 2 - 9 * s);
   }
 
@@ -866,7 +914,7 @@ export class CanvasUI {
     const tw = w - 34 * s;
     ctx.textAlign = 'left';
     ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 19 * s, 700);
+    setFont(ctx, 20 * s, 'display');
     y = drawLines(ctx, wrapText(ctx, c.label, tw), tx, y + 1 * s, 27 * s) + 14 * s;
     if (showHint && status === false) {
       ctx.fillStyle = COLOR.bad;
@@ -969,11 +1017,11 @@ export class CanvasUI {
   drawToast(ctx, r) {
     const s = this.s;
     roundRect(ctx, 0, 0, r.w, r.h, r.h / 2 > 30 * s ? 18 * s : r.h / 2);
-    ctx.fillStyle = 'rgba(45, 30, 20, 0.92)';
+    ctx.fillStyle = COLOR.toast;
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center';
-    setFont(ctx, 17 * s, 600);
+    setFont(ctx, 18 * s, 'display');
     drawLines(ctx, this.toastLines, r.w / 2, 14 * s, 24 * s);
   }
 
@@ -986,7 +1034,7 @@ export class CanvasUI {
 
     ctx.textAlign = 'left';
     ctx.fillStyle = pass ? COLOR.ok : COLOR.accent;
-    setFont(ctx, 26 * s, 800);
+    setFont(ctx, 28 * s, 'display');
     drawLines(ctx, L.title, L.pad, L.titleY - r.y, 34 * s);
 
     ctx.save();
@@ -1006,18 +1054,18 @@ export class CanvasUI {
   drawText(ctx, r) {
     const s = this.s;
     const t = this.textLayout;
-    ctx.fillStyle = 'rgba(255, 250, 243, 0.9)';
+    ctx.fillStyle = 'rgba(250, 238, 216, 0.74)'; // 공방 배경이 비쳐 보이게
     ctx.fillRect(0, 0, r.w, r.h);
     ctx.textAlign = 'center';
     ctx.fillStyle = this.text.button ? COLOR.ink : COLOR.accent;
-    setFont(ctx, t.titleSize, 800);
+    setFont(ctx, t.titleSize, 'display');
     drawLines(ctx, t.title, r.w / 2, t.titleY, t.titleLH);
     ctx.fillStyle = COLOR.ink;
-    setFont(ctx, t.lineSize, 700);
+    setFont(ctx, t.lineSize, 'display');
     drawLines(ctx, t.line, r.w / 2, t.lineY, t.lineLH);
     if (this.text.line) {
       ctx.fillStyle = COLOR.sub;
-      setFont(ctx, 18 * s, 600);
+      setFont(ctx, 19 * s, 'display');
       ctx.fillText('화면을 누르면 다음으로 넘어가요', r.w / 2, t.hintY);
     }
     this.drawButtons(ctx, r, 'text');
@@ -1034,13 +1082,13 @@ export class CanvasUI {
     this.drawPanelBg(ctx, { w, h }, 24 * s);
     ctx.textAlign = 'center';
     ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 38 * s, 800);
+    setFont(ctx, 40 * s, 'display');
     ctx.fillText('계속 만들까요?', w / 2, 36 * s);
     ctx.fillStyle = COLOR.accent;
-    setFont(ctx, 24 * s, 700);
+    setFont(ctx, 26 * s, 'display');
     ctx.fillText(`${this.countdown}초 뒤 처음으로 돌아가요`, w / 2, 98 * s);
     ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 18 * s, 600);
+    setFont(ctx, 19 * s, 'display');
     ctx.fillText('화면을 누르면 계속해요', w / 2, 146 * s);
     ctx.restore();
   }

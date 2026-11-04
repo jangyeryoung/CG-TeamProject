@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Stage, pinchZoom } from './scene.js';
 import { CanvasUI } from './ui.js';
+import { loadDisplayFont } from './text.js';
 import {
   PotteryView,
   SurfaceMarks,
@@ -495,6 +496,11 @@ function resize() {
   stage.resize(window.innerWidth, window.innerHeight, free);
 }
 window.addEventListener('resize', resize);
+// 둥근 글꼴을 다 불러오면 글자 폭이 달라지므로 배치만 다시 계산한다(진행 중인 조작은 끊지 않는다).
+loadDisplayFont().then(() => {
+  const free = ui.layout(window.innerWidth, window.innerHeight, stage.renderer.getPixelRatio());
+  if (!op) stage.resize(window.innerWidth, window.innerHeight, free);
+});
 
 showFlowText(); // 시작화면
 

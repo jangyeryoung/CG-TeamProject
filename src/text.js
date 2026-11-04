@@ -2,8 +2,21 @@
 
 export const FONT_FAMILY = '"Pretendard", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 
+// 제목·버튼용 둥근 글꼴(Jua, public/fonts). 불러오기 전에는 기본 글꼴로 그린다.
+const DISPLAY_FAMILY = `"Jua", ${FONT_FAMILY}`;
+
+// weight 에 'display' 를 주면 둥근 제목 글꼴로 그린다.
 export function setFont(ctx, size, weight = 500) {
-  ctx.font = `${weight} ${size}px ${FONT_FAMILY}`;
+  ctx.font = weight === 'display' ? `${size}px ${DISPLAY_FAMILY}` : `${weight} ${size}px ${FONT_FAMILY}`;
+}
+
+// 둥근 글꼴을 불러온다. 실패해도 기본 글꼴로 계속 동작한다.
+export function loadDisplayFont() {
+  const face = new FontFace('Jua', `url(${import.meta.env.BASE_URL}fonts/Jua-Regular.ttf)`);
+  return face
+    .load()
+    .then((f) => document.fonts.add(f))
+    .catch(() => {});
 }
 
 // 너비에 맞춰 줄을 나눈다. 띄어쓰기 단위로 나누고, 한 단어가 너무 길면 글자 단위로 자른다.
