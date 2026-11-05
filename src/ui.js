@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { setFont, wrapText, drawLines } from './text.js';
 import { ZOOM_MIN, ZOOM_MAX } from './scene.js';
 import { HEIGHT, R_MAX, RINGS, HOLE_SIZES, ringY, radiusAt } from './pottery.js';
+import { drawGoalPot, drawSlab, loadWorkshopArt } from './workshop-art.js';
 import { PATTERN_KINDS } from './patterns.js';
 
 // 화면 UI 도 3D 와 같은 WebGL 캔버스 하나에 그린다.
@@ -10,26 +11,22 @@ import { PATTERN_KINDS } from './patterns.js';
 
 // 선사시대 공방 분위기: 빚은 점토판 같은 크림색 패널, 짙은 흙빛 글자, 테라코타 강조
 const COLOR = {
-  panel: 'rgba(250, 238, 216, 0.96)', // 점토판 면
-  panelEdge: '#b98b5e', // 점토판 아래 턱
   line: '#8a5a36', // 테두리
-  ink: '#3b2416',
+  ink: '#442b17',
   sub: '#6e4e35',
   accent: '#b4562c',
   accentDark: '#7f3518',
-  onAccent: '#fff6e8',
+  onAccent: '#f8e6bf',
   button: '#fff7ea',
   buttonEdge: '#c9a477',
   pressed: '#f1dcbf',
-  ok: '#3e8e41',
-  bad: '#c0392b',
-  example: '#c9741a',
+  ok: '#4d5730',
+  bad: '#853b21',
+  example: '#774322',
   clay: '#c07a50',
-  card: '#fffaf1',
-  toast: 'rgba(59, 36, 22, 0.94)',
 };
 const LEDGE = 5; // 점토판·버튼 아래 턱 두께(기준 배율 px)
-const HINT_ICON = 44; // 도구 안내의 아이콘 표찰 지름
+const HINT_ART = 80; // 동작 삽화 너비
 
 // 상태 항목이 바뀌면 다시 그릴 패널
 const DEPENDS = {
@@ -153,34 +150,49 @@ function arcArrow(ctx, cx, cy, r, from, to, size) {
 const ICONS = {
   shape(ctx, cx, cy, size) {
     potPath(ctx, cx, cy, size);
+    ctx.closePath();
     ctx.stroke();
     const y = cy + size * 0.02;
-    const x = size * 0.48;
+    const x = size * .53;
+    ctx.beginPath();
+    for (const side of [-1, 1]) {
+      ctx.moveTo(cx + side * size * .36, y);
+      ctx.lineTo(cx + side * x, y);
+    }
+    ctx.stroke();
     arrowHead(ctx, cx - x, y, Math.PI, size * 0.13);
     arrowHead(ctx, cx + x, y, 0, size * 0.13);
   },
   hole(ctx, cx, cy, size) {
-    potPath(ctx, cx, cy, size);
-    ctx.stroke();
-    for (const dx of [-0.13, 0.13]) {
-      ctx.beginPath();
-      ctx.arc(cx + dx * size, cy - size * 0.02, size * 0.065, 0, Math.PI * 2);
-      ctx.fill();
+    for (let row = -1; row <= 1; row++) {
+      for (let col = -1; col <= 1; col++) {
+        ctx.beginPath();
+        ctx.arc(cx + (col + (row === 0 ? .22 : 0)) * size * .28, cy + row * size * .25, size * .084, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   },
   undo(ctx, cx, cy, size) {
-    arcArrow(ctx, cx, cy, size * 0.3, 0.2 * Math.PI, -1.1 * Math.PI, size);
+    ctx.beginPath();
+    ctx.moveTo(cx - .38 * size, cy - .18 * size);
+    ctx.lineTo(cx + .12 * size, cy - .18 * size);
+    ctx.bezierCurveTo(cx + .54 * size, cy - .18 * size, cx + .54 * size, cy + .32 * size, cx + .12 * size, cy + .32 * size);
+    ctx.lineTo(cx - .10 * size, cy + .32 * size);
+    ctx.stroke();
+    arrowHead(ctx, cx - .32 * size, cy - .18 * size, Math.PI, size * .22);
   },
   reset(ctx, cx, cy, size) {
-    arcArrow(ctx, cx, cy, size * 0.3, -0.4 * Math.PI, 1.35 * Math.PI, size);
+    arcArrow(ctx, cx, cy, size * .33, -.22 * Math.PI, 1.52 * Math.PI, size);
   },
   pattern(ctx, cx, cy, size) {
-    potPath(ctx, cx, cy, size);
-    ctx.stroke();
     ctx.beginPath();
-    for (const dx of [-0.13, 0, 0.13]) {
-      ctx.moveTo(cx + (dx - 0.045) * size, cy + size * 0.08);
-      ctx.lineTo(cx + (dx + 0.045) * size, cy - size * 0.08);
+    for (const row of [-.17, .14]) {
+      for (let i = 0; i <= 6; i++) {
+        const x = cx + (i - 3) * .17 * size;
+        const y = cy + (row + (i % 2 ? -.10 : .10)) * size;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
     }
     ctx.stroke();
   },
@@ -200,21 +212,21 @@ const ICONS = {
     ctx.lineTo(x, y + r * 0.5);
     ctx.stroke();
   },
-  // 전구: 둥근 유리 + 아래 받침 두 줄
-  bulb(ctx, cx, cy, size) {
-    const r = size * 0.22;
-    const y = cy - size * 0.1;
-    ctx.beginPath();
-    ctx.arc(cx, y, r, Math.PI * 0.8, Math.PI * 2.2);
-    ctx.lineTo(cx + r * 0.45, y + r * 1.3);
-    ctx.lineTo(cx - r * 0.45, y + r * 1.3);
+  hint(ctx, cx, cy, size) {
+    setFont(ctx, size * 1.1, 'display');
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', cx, cy + size * .05);
+    ctx.restore();
+  },
+  submit(ctx, cx, cy, size) {
+    potPath(ctx, cx - size * .10, cy, size);
     ctx.closePath();
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(cx - r * 0.4, y + r * 1.65);
-    ctx.lineTo(cx + r * 0.4, y + r * 1.65);
-    ctx.moveTo(cx - r * 0.25, y + r * 1.95);
-    ctx.lineTo(cx + r * 0.25, y + r * 1.95);
+    ctx.moveTo(cx + size * .04, cy + size * .03);
+    ctx.lineTo(cx + size * .18, cy + size * .18);
+    ctx.lineTo(cx + size * .45, cy - size * .16);
     ctx.stroke();
   },
   left(ctx, cx, cy, size) {
@@ -272,6 +284,9 @@ export class CanvasUI {
       holes: [],
       hint: { title: '', text: '', sub: '' },
     };
+    this.art = loadWorkshopArt(() => {
+      for (const panel of Object.values(this.panels)) panel.dirty = true;
+    });
     this.buttons = [];
     this.pressed = null;
     this.toastText = '';
@@ -403,18 +418,20 @@ export class CanvasUI {
     const area = { x: left, y: m, w: W - left - m - S(SIDE_W) - m, h: H - 2 * m };
 
     // 왼쪽 위: 무엇을 만들지(레벨 번호, 토기 이름, 설명 한두 문장)
-    const titleW = Math.min(S(300), Math.round(area.w * 0.45));
+    const headerX = tool.x + tool.w + S(12);
+    const headerEnd = W - m - S(124 + 12);
+    const titleW = Math.min(S(360), Math.round((headerEnd - headerX) * .42));
     const titlePad = S(14);
     setFont(measureCtx, S(16), 500);
-    this.titleDesc = wrapText(measureCtx, this.state.goal?.description ?? '', titleW - 2 * titlePad);
-    const title = { x: area.x, y: area.y, w: titleW, h: titlePad * 2 + S(20) + S(32) + this.titleDesc.length * S(23) + S(LEDGE) };
+    this.titleDesc = wrapText(measureCtx, this.state.goal?.description ?? '', titleW - 2 * titlePad - S(16));
+    const title = { x: headerX, y: area.y, w: titleW, h: titlePad * 2 + S(20) + S(32) + this.titleDesc.length * S(23) + S(LEDGE) };
 
     // 그 오른쪽 남은 자리: 도구 안내
     const hintLeft = title.x + title.w + S(12);
-    const hintW = Math.min(area.x + area.w - hintLeft, S(640));
+    const hintW = Math.min(headerEnd - hintLeft, S(660));
     const hintPad = S(14);
     setFont(measureCtx, S(17), 500);
-    const hintTextW = hintW - 2 * hintPad - S(HINT_ICON + 12);
+    const hintTextW = hintW - 2 * hintPad - S(HINT_ART + 12);
     this.hintLines = wrapText(measureCtx, this.state.hint.text, hintTextW);
     setFont(measureCtx, S(15), 500);
     this.hintSubLines = wrapText(measureCtx, this.state.hint.sub, hintTextW);
@@ -429,15 +446,15 @@ export class CanvasUI {
     const nb = S(68);
     const gap = S(28);
     const nav = { x: Math.round(area.x + area.w / 2 - nb - gap / 2), y: area.y + area.h - nb, w: nb * 2 + gap, h: nb };
-    this.addButton('rotate:left', 'nav', { x: nav.x, y: nav.y, w: nb, h: nb }, { icon: 'left', round: true });
-    this.addButton('rotate:right', 'nav', { x: nav.x + nb + gap, y: nav.y, w: nb, h: nb }, { icon: 'right', round: true });
+    this.addButton('rotate:left', 'nav', { x: nav.x, y: nav.y, w: nb, h: nb }, { icon: 'left' });
+    this.addButton('rotate:right', 'nav', { x: nav.x + nb + gap, y: nav.y, w: nb, h: nb }, { icon: 'right' });
     this.toastAnchor = { cx: area.x + area.w / 2, bottom: nav.y - m, maxW: area.w };
 
     const top = Math.max(title.y + title.h, hint.y + hint.h);
     this.free = { x: area.x, y: top, w: area.w, h: nav.y - top };
 
     this.layoutToolbar(tool, S);
-    const options = this.layoutOptions(tool, optW, S, m);
+    const options = this.layoutOptions(tool, optW, S, m, title.y + title.h + S(8));
     this.layoutHint(S, m, hint.y + hint.h);
     this.panels.toolbar.place(tool, dpr);
     this.panels.options.place(options, dpr);
@@ -456,7 +473,7 @@ export class CanvasUI {
     const pad = S(12);
     const x = r.x + pad;
     const w = r.w - 2 * pad;
-    let y = r.y + pad + S(30);
+    let y = r.y + pad + S(20);
     this.toolY = {};
     for (const [id, label, icon] of [
       ['tool:shape', '모양', 'shape'],
@@ -469,20 +486,20 @@ export class CanvasUI {
       y += S(96) + S(12);
     }
     const bh = S(76);
-    const by = r.y + r.h - pad - bh;
+    const by = r.y + r.h - pad - S(18) - bh;
     this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
     this.addButton('undo', 'toolbar', { x, y: by - bh - S(12), w, h: bh }, { label: '되돌리기', icon: 'undo' });
   }
 
   // 선택한 도구 오른쪽에 붙는 옵션 패널(하위 탭). 옵션이 없는 도구는 null.
-  layoutOptions(tool, w, S, m) {
+  layoutOptions(tool, w, S, m, minY) {
     const kind = this.state.tool;
     this.slider = null;
     if (kind !== 'hole' && kind !== 'pattern' && kind !== 'zoom') return null;
     const pad = S(12);
     const items = kind === 'hole' ? HOLE_SIZES : PATTERN_KINDS;
     const h = kind === 'zoom' ? S(340) : S(34) + Object.keys(items).length * S(66) + S(4);
-    const y = Math.max(tool.y, Math.min(this.toolY[`tool:${kind}`], this.H - m - h));
+    const y = Math.min(Math.max(minY, this.toolY[`tool:${kind}`]), this.H - m - h);
     const r = { x: tool.x + tool.w + S(8), y, w, h };
     if (kind !== 'zoom') {
       let by = y + S(34);
@@ -507,8 +524,8 @@ export class CanvasUI {
     const { W, H, dpr } = this;
     const btn = { x: W - m - S(124), y: m, w: S(124), h: S(76) };
     const submit = { x: W - m - S(SIDE_W), y: H - m - S(72), w: S(SIDE_W), h: S(72) };
-    this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'bulb' });
-    this.addButton('submit', 'submit', submit, { label: '제출하기', primary: true });
+    this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'hint' });
+    this.addButton('submit', 'submit', submit, { label: '제출하기', icon: 'submit', primary: true });
     this.panels.hintBtn.place(btn, dpr);
     this.panels.submit.place(submit, dpr);
     if (!this.state.hintOpen) {
@@ -534,9 +551,9 @@ export class CanvasUI {
   layoutResult(r, S) {
     const pad = S(18);
     const bh = S(72);
-    const by = r.y + r.h - pad - bh;
+    const by = r.y + r.h - pad - S(18) - bh;
     const bw = Math.round((r.w - 2 * pad - S(12)) / 2);
-    this.addButton('result:restart', 'result', { x: r.x + pad, y: by, w: bw, h: bh }, { label: '처음부터 다시' });
+    this.addButton('result:restart', 'result', { x: r.x + pad, y: by, w: bw, h: bh }, { label: '처음부터 다시', primary: !this.result.pass });
     this.addButton('result:next', 'result', { x: r.x + r.w - pad - bw, y: by, w: bw, h: bh }, { label: this.state.goalIndex + 1 >= this.state.goalCount ? '마치기' : '다음 레벨', primary: true });
     const textW = r.w - 2 * pad;
     const titleY = r.y + pad + S(HEADER_H) + S(12);
@@ -671,21 +688,6 @@ export class CanvasUI {
   }
 
   // ── 그리기 ────────────────────────────────────────────────────
-  // 점토판: 아래에 짙은 턱을 깔고 그 위에 면을 그려 살짝 도드라져 보이게 한다.
-  drawPanelBg(ctx, r, radius) {
-    const s = this.s;
-    const L = LEDGE * s;
-    roundRect(ctx, 1, 1 + L, r.w - 2, r.h - 2 - L, radius);
-    ctx.fillStyle = COLOR.panelEdge;
-    ctx.fill();
-    roundRect(ctx, 1, 1, r.w - 2, r.h - 2 - L, radius);
-    ctx.fillStyle = COLOR.panel;
-    ctx.fill();
-    ctx.strokeStyle = COLOR.line;
-    ctx.lineWidth = 2.5 * s;
-    ctx.stroke();
-  }
-
   drawButtons(ctx, r, panel) {
     for (const b of this.buttons) if (b.panel === panel && !b.slider) this.drawButton(ctx, b, r);
   }
@@ -698,39 +700,48 @@ export class CanvasUI {
     const selected = this.isSelected(b);
     const pressed = this.pressed === b;
     ctx.save();
-    if (!enabled) ctx.globalAlpha = 0.4;
+    const crafted = b.panel !== 'text';
     const filled = selected || b.primary;
     // 누르기 전에는 아래 턱이 보이고, 누르면 면이 턱만큼 내려가 눌린 느낌을 준다.
     const L = LEDGE * s;
     const faceH = b.h - L;
-    const faceW = b.round ? faceH : b.w; // 둥근 버튼은 면을 정원으로
-    const fx = x + (b.w - faceW) / 2;
-    const radius = b.round ? faceH / 2 : 16 * s;
     const tall = b.h >= 90 * s;
     const down = pressed && enabled ? L : 0;
-    if (!down) {
-      roundRect(ctx, fx, y + L, faceW, faceH, radius);
-      ctx.fillStyle = filled ? COLOR.accentDark : COLOR.buttonEdge;
+    if (crafted) {
+      const material = filled && enabled ? 'terracotta' : 'sand';
+      if (!enabled) ctx.filter = 'saturate(0.35) brightness(0.88)';
+      drawSlab(ctx, this.art, material, x, y + down, b.w, b.h - down, s, Boolean(down) || !enabled);
+      ctx.filter = 'none';
+    } else {
+      if (!down) {
+        roundRect(ctx, x, y + L, b.w, faceH, 16 * s);
+        ctx.fillStyle = filled ? COLOR.accentDark : COLOR.buttonEdge;
+        ctx.fill();
+      }
+      roundRect(ctx, x, y + down, b.w, faceH, 16 * s);
+      ctx.fillStyle = filled ? (down ? COLOR.accentDark : COLOR.accent) : pressed ? COLOR.pressed : COLOR.button;
       ctx.fill();
+      ctx.lineWidth = 2.5 * s;
+      ctx.strokeStyle = filled ? COLOR.accentDark : COLOR.line;
+      ctx.stroke();
     }
-    roundRect(ctx, fx, y + down, faceW, faceH, radius);
-    ctx.fillStyle = filled ? (down ? COLOR.accentDark : COLOR.accent) : pressed ? COLOR.pressed : COLOR.button;
-    ctx.fill();
-    ctx.lineWidth = 2.5 * s;
-    ctx.strokeStyle = filled ? COLOR.accentDark : COLOR.line;
-    ctx.stroke();
     // 아래의 글자·아이콘 위치 계산은 면(faceH) 기준으로 한다.
     b = { ...b, h: faceH };
     y += down;
 
-    const fg = filled ? COLOR.onAccent : COLOR.ink;
+    const fg = !enabled ? '#68503b' : filled ? COLOR.onAccent : COLOR.ink;
     ctx.fillStyle = fg;
     ctx.strokeStyle = fg;
     ctx.lineWidth = 3 * s;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.textAlign = 'center';
-    if (b.icon && b.label && tall) {
+    if (b.icon === 'submit' || b.icon === 'hint') {
+      ICONS[b.icon](ctx, x + b.w * .23, y + b.h / 2, b.h * .57);
+      setFont(ctx, (b.primary ? 27 : 23) * s, 'display');
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.label, x + b.w * .64, y + b.h / 2);
+    } else if (b.icon && b.label && tall) {
       ICONS[b.icon](ctx, x + b.w / 2, y + b.h * 0.4, b.h * 0.5);
       setFont(ctx, 20 * s, 'display');
       ctx.fillText(b.label, x + b.w / 2, y + b.h * 0.7);
@@ -759,17 +770,13 @@ export class CanvasUI {
 
   drawToolbar(ctx, r) {
     const s = this.s;
-    this.drawPanelBg(ctx, r, 20 * s);
-    ctx.fillStyle = COLOR.sub;
-    ctx.textAlign = 'center';
-    setFont(ctx, 17 * s, 'display');
-    ctx.fillText('도구', r.w / 2, 12 * s);
+    drawSlab(ctx, this.art, 'wood', 0, 0, r.w, r.h, s);
     this.drawButtons(ctx, r, 'toolbar');
   }
 
   drawOptions(ctx, r) {
     const s = this.s;
-    this.drawPanelBg(ctx, r, 20 * s);
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
     ctx.fillStyle = COLOR.sub;
     ctx.textAlign = 'center';
     setFont(ctx, 17 * s, 'display');
@@ -792,7 +799,7 @@ export class CanvasUI {
     ctx.fillStyle = COLOR.sub;
     setFont(ctx, 15 * s, 700);
     ctx.fillText('크게', r.w / 2, t - 36 * s);
-    ctx.fillText('작게', r.w / 2, bt + 28 * s);
+    ctx.fillText('작게', r.w / 2, bt + 19 * s);
     ctx.lineCap = 'round';
     ctx.lineWidth = 12 * s;
     ctx.strokeStyle = COLOR.line;
@@ -805,13 +812,9 @@ export class CanvasUI {
     ctx.moveTo(x, bt);
     ctx.lineTo(x, ty);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(x, ty, 20 * s, 0, Math.PI * 2);
-    ctx.fillStyle = this.pressed?.slider ? COLOR.accentDark : COLOR.accent;
-    ctx.fill();
-    ctx.lineWidth = 4 * s;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
+    drawSlab(ctx, this.art, 'terracotta', x - 22 * s, ty - 13 * s, 44 * s, 26 * s, s, Boolean(this.pressed?.slider));
+    ctx.fillStyle = '#f8e6bf';
+    for (const i of [-1, 0, 1]) ctx.fillRect(x + i * 5 * s - s, ty - 5 * s, 2 * s, 8 * s);
   }
 
   // 왼쪽 위 제목 카드: 레벨 번호, 토기 이름, 무엇을 만드는지
@@ -819,45 +822,59 @@ export class CanvasUI {
     const s = this.s;
     const pad = 14 * s;
     const { goal, goalIndex, goalCount } = this.state;
-    this.drawPanelBg(ctx, r, 18 * s);
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
     ctx.textAlign = 'left';
-    // 레벨 번호는 작은 테라코타 표찰로
+    // 가장자리에 찍은 빗살과 안료 붓자국 위의 레벨 번호
+    const tx = pad + 16 * s;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(7 * s, pad, 12 * s, r.h - 2 * pad - LEDGE * s);
+    ctx.clip();
+    ctx.strokeStyle = '#aa7348';
+    ctx.lineWidth = 2.7 * s;
+    ctx.beginPath();
+    for (let y = pad - 8 * s; y < r.h - pad; y += 13 * s) {
+      ctx.moveTo(7 * s, y);
+      ctx.lineTo(19 * s, y + 10 * s);
+      ctx.lineTo(7 * s, y + 20 * s);
+    }
+    ctx.stroke();
+    ctx.restore();
     const badge = `레벨 ${goalIndex + 1} / ${goalCount}`;
-    setFont(ctx, 14 * s, 'display');
-    const bw = ctx.measureText(badge).width + 16 * s;
-    roundRect(ctx, pad, pad - 2 * s, bw, 20 * s, 10 * s);
-    ctx.fillStyle = COLOR.accent;
-    ctx.fill();
+    setFont(ctx, 15 * s, 'display');
+    const bw = ctx.measureText(badge).width + 20 * s;
+    ctx.fillStyle = '#9d4625';
+    const tips = [4, 0, 5, 2, 1, 4];
+    tips.forEach((tip, i) => ctx.fillRect(tx + tip * s, pad - 3 * s + i * 3.4 * s,
+      bw - (tip + tips[tips.length - 1 - i]) * s, 3.8 * s));
     ctx.fillStyle = COLOR.onAccent;
-    ctx.fillText(badge, pad + 8 * s, pad + 1 * s);
-    ctx.fillStyle = COLOR.accentDark;
+    ctx.fillText(badge, tx + 10 * s, pad);
+    const gx = r.w - pad - 32 * s;
+    ctx.fillStyle = '#a77649';
+    ctx.fillRect(gx - 38 * s, pad, 1.5 * s, 45 * s);
+    drawGoalPot(ctx, goal, gx, pad + 20 * s, 45 * s);
+    ctx.fillStyle = COLOR.ink;
     setFont(ctx, 26 * s, 'display');
-    ctx.fillText(goal?.name ?? '', pad, pad + 22 * s);
+    ctx.fillText(goal?.name ?? '', tx, pad + 22 * s);
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 16 * s, 500);
-    drawLines(ctx, this.titleDesc, pad, pad + 52 * s, 23 * s);
+    drawLines(ctx, this.titleDesc, tx, pad + 52 * s, 23 * s);
   }
 
   drawHint(ctx, r) {
     const s = this.s;
     const pad = 14 * s;
-    this.drawPanelBg(ctx, r, 18 * s);
-    // 왼쪽에 지금 도구 아이콘을 둥근 표찰로 보여 준다.
-    const ir = (HINT_ICON / 2) * s;
-    ctx.beginPath();
-    ctx.arc(pad + ir, pad + ir, ir, 0, Math.PI * 2);
-    ctx.fillStyle = COLOR.accent;
-    ctx.fill();
-    ctx.strokeStyle = COLOR.onAccent;
-    ctx.fillStyle = COLOR.onAccent;
-    ctx.lineWidth = 2.5 * s;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ICONS[this.state.tool]?.(ctx, pad + ir, pad + ir, ir * 1.6);
-    const tx = pad + HINT_ICON * s + 12 * s;
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
+    const picture = this.art[`gesture-${this.state.tool}`];
+    const width = HINT_ART * s;
+    if (picture) {
+      const height = width * picture.height / picture.width;
+      ctx.drawImage(picture, pad, (r.h - height) / 2, width, height);
+    }
+    const tx = pad + width + 12 * s;
     ctx.textAlign = 'left';
-    ctx.fillStyle = COLOR.accentDark;
-    setFont(ctx, 20 * s, 'display');
+    ctx.fillStyle = COLOR.ink;
+    setFont(ctx, 21 * s, 'display');
     ctx.fillText(this.state.hint.title, tx, pad);
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 17 * s, 500);
@@ -929,7 +946,7 @@ export class CanvasUI {
     const s = this.s;
     const L = this.hintLayout;
     const { checks, live } = this.state;
-    this.drawPanelBg(ctx, r, 18 * s);
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, L.listY, r.w, r.h - L.listY);
@@ -945,12 +962,7 @@ export class CanvasUI {
   drawChart(ctx, r) {
     const s = this.s;
     const { radii, guide, holes, goal } = this.state;
-    roundRect(ctx, 1, 1, r.w - 2, r.h - 2, 14 * s);
-    ctx.fillStyle = COLOR.card;
-    ctx.fill();
-    ctx.strokeStyle = COLOR.line;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s * .7);
     if (!radii || !guide) return;
 
     const pad = 12 * s;
@@ -1016,10 +1028,8 @@ export class CanvasUI {
 
   drawToast(ctx, r) {
     const s = this.s;
-    roundRect(ctx, 0, 0, r.w, r.h, r.h / 2 > 30 * s ? 18 * s : r.h / 2);
-    ctx.fillStyle = COLOR.toast;
-    ctx.fill();
-    ctx.fillStyle = '#fff';
+    drawSlab(ctx, this.art, 'terracotta', 0, 0, r.w, r.h, s);
+    ctx.fillStyle = '#f8e6bf';
     ctx.textAlign = 'center';
     setFont(ctx, 18 * s, 'display');
     drawLines(ctx, this.toastLines, r.w / 2, 14 * s, 24 * s);
@@ -1029,7 +1039,7 @@ export class CanvasUI {
     const s = this.s;
     const L = this.resultLayout;
     const { pass, checks, results } = this.result;
-    this.drawPanelBg(ctx, r, 20 * s);
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
     this.drawHeader(ctx, L.pad, L.pad);
 
     ctx.textAlign = 'left';
@@ -1079,7 +1089,7 @@ export class CanvasUI {
     const h = 210 * s;
     ctx.save();
     ctx.translate((r.w - w) / 2, (r.h - h) / 2);
-    this.drawPanelBg(ctx, { w, h }, 24 * s);
+    drawSlab(ctx, this.art, 'sand', 0, 0, w, h, s);
     ctx.textAlign = 'center';
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 40 * s, 'display');
