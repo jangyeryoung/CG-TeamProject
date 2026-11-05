@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { Stage, pinchZoom } from './scene.js';
 import { CanvasUI } from './ui.js';
+import { loadDisplayFont } from './text.js';
 import {
   PotteryView,
   SurfaceMarks,
@@ -75,9 +76,14 @@ function pushHistory(prev) {
   if (history.length > HISTORY_LIMIT) history.shift();
 }
 
+// 지금 모양으로 계산한 판정. 힌트의 체크 표시가 토기를 바꿀 때마다 따라 바뀐다.
+function liveResult() {
+  return judge(state.checks, state.radii, state.holes, state.patterns);
+}
+
 function changed() {
   pottery.update(state.radii, state.holes, state.patterns);
-  ui.update({ radii: state.radii, holes: state.holes, canUndo: history.length > 0 });
+  ui.update({ radii: state.radii, holes: state.holes, canUndo: history.length > 0, live: liveResult() });
 }
 
 function setTool(tool) {
@@ -100,7 +106,7 @@ function startLevel(index) {
   pottery.setFoot(level.foot ?? null);
   stage.setGround(level.foot?.height ?? 0);
   stage.setAutoRotate(false);
-  ui.update({ goal: level, goalIndex: index, goalCount: LEVELS.length, checks: state.checks, guide: guideRadii(level) });
+  ui.update({ goal: level, goalIndex: index, goalCount: LEVELS.length, checks: state.checks, guide: guideRadii(level), hintOpen: false });
   changed();
   setTool('shape');
   resize(); // 안내 글 높이까지 반영한 빈 영역으로 3D 화면을 맞춘다.
@@ -108,7 +114,7 @@ function startLevel(index) {
 
 // 제출하면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
 function submit() {
-  const { pass, results } = judge(state.checks, state.radii, state.holes, state.patterns);
+  const { pass, results } = liveResult();
   flow = step(flow, { type: 'submit', pass }, content);
   ui.showResult({ pass, checks: state.checks, results });
   resize();
@@ -193,7 +199,8 @@ function handleAction(id, value) {
     state.patterns = [];
     changed();
     ui.toast(MESSAGES.reset);
-  } else if (id === 'submit') submit();
+  } else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
+  else if (id === 'submit') submit();
   else if (id === 'rotate:left') stage.rotateStep(-1);
   else if (id === 'rotate:right') stage.rotateStep(1);
   else if (id === 'result:restart') go({ type: 'restart' });
@@ -252,7 +259,7 @@ function applyDeform(o) {
   const limited = deformProfile(o.base, state.holes, o.yGrab, o.side * (s - o.s0), state.radii);
   pottery.update(state.radii, state.holes);
   marks.showBand(state.radii, o.yGrab);
-  ui.update({ radii: state.radii });
+  ui.update({ radii: state.radii, live: liveResult() });
   if (limited && limited !== o.limited) ui.toast(MESSAGES[limited]);
   o.limited = limited;
 }
@@ -489,6 +496,11 @@ function resize() {
   stage.resize(window.innerWidth, window.innerHeight, free);
 }
 window.addEventListener('resize', resize);
+// 둥근 글꼴을 다 불러오면 글자 폭이 달라지므로 배치만 다시 계산한다(진행 중인 조작은 끊지 않는다).
+loadDisplayFont().then(() => {
+  const free = ui.layout(window.innerWidth, window.innerHeight, stage.renderer.getPixelRatio());
+  if (!op) stage.resize(window.innerWidth, window.innerHeight, free);
+});
 
 showFlowText(); // 시작화면
 

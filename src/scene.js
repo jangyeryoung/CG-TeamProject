@@ -40,6 +40,31 @@ function gradientTexture() {
   return tex;
 }
 
+// 선사시대 공방 배경 그림(AI 생성, public/images). 3D 토기가 돋보이게 살짝 흐리고 어둡게, 가장자리는 더 어둡게 해서 쓴다.
+function loadBackground(onLoad) {
+  const img = new Image();
+  img.onload = () => {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.filter = 'blur(3px) brightness(0.8) saturate(0.85)';
+    ctx.drawImage(img, -8, -8, w + 16, h + 16); // 흐림이 가장자리에서 비지 않게 조금 크게 그린다
+    ctx.filter = 'none';
+    const g = ctx.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.35, w / 2, h * 0.55, Math.max(w, h) * 0.75);
+    g.addColorStop(0, 'rgba(30, 14, 4, 0)');
+    g.addColorStop(1, 'rgba(30, 14, 4, 0.5)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    onLoad(tex, w / h);
+  };
+  img.src = `${import.meta.env.BASE_URL}images/workshop-bg.png`;
+}
+
 const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 
 export class Stage {
@@ -53,8 +78,15 @@ export class Stage {
     this.renderer = renderer;
 
     const scene = new THREE.Scene();
-    scene.background = gradientTexture();
+    scene.background = gradientTexture(); // 배경 그림을 불러오기 전 임시
     this.scene = scene;
+    this.bgAspect = 0;
+    loadBackground((tex, aspect) => {
+      scene.background.dispose(); // 임시 그라데이션
+      scene.background = tex;
+      this.bgAspect = aspect;
+      this.fitBackground();
+    });
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 50);
 
     scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b4a35, 1.1));
@@ -129,6 +161,17 @@ export class Stage {
     this.fitDist = visible / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
     this.finishTween();
     this.view.dist = this.autoRotate ? this.fitDist : this.modeDist(this.mode);
+    this.fitBackground();
+  }
+
+  // 배경 그림을 늘리지 않고 화면 비율에 맞춰 가운데를 잘라 채운다(cover).
+  fitBackground() {
+    if (!this.bgAspect) return;
+    const tex = this.scene.background;
+    const a = this.size.w / this.size.h;
+    if (a > this.bgAspect) tex.repeat.set(1, this.bgAspect / a);
+    else tex.repeat.set(a / this.bgAspect, 1);
+    tex.offset.set((1 - tex.repeat.x) / 2, (1 - tex.repeat.y) / 2);
   }
 
   // 구멍 도구는 고정 배율, 나머지는 사용자가 정한 배율을 따른다.

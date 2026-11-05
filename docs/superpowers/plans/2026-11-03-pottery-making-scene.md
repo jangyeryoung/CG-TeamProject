@@ -319,7 +319,6 @@ test('무늬 없음 조건', () => {
   - scene.js: `Stage.setAutoRotate(on)` — 켜면 기본 시점으로 옮긴 뒤 방위각을 초당 0.4rad 회전.
   - ui.js: `showResult({ pass, checks, results })` — 목표 패널 자리에 결과 패널: 성공/실패 제목, 조건 체크리스트(✓/✗, 실패 항목 아래 고칠 방향), 버튼 `result:restart`(재시작), `result:next`(다음 레벨, `pass` 일 때만 활성). 툴바·안내·회전 버튼은 숨김. 기존 모달·`modal:*`·`goal:prev/next` 는 삭제.
   - main.js: `startLevel(index)` — 레벨 시작 상태로 초기화, `history = []`, 모양 도구. 재시작 = `startLevel(현재)`(설명 다시 안 봄). 다음 = 흐름 이벤트(Task 10 전까지는 `startLevel(다음)`).
-  - 목표 패널 머리: "예시 목표" 배지 + "레벨 n / 3 · 이름".
 
 - [ ] **Step 1: 테스트** — `LEVELS` 각각 guide + 예시 해답(구멍·무늬 포함)이 통과하고, 처음 상태가 실패하는지(Task 1 의 목표 테스트를 `LEVELS` 로 교체).
 - [ ] **Step 2: 구현 → `npm test` PASS**

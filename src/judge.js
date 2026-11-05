@@ -17,13 +17,12 @@ const PARTS = {
 };
 
 // of / per: 비율 특징(of 지름 ÷ per 지름). per 가 없으면 of 지름 ÷ 높이.
-// basis: 화면에 보일 기준 이름(예: '몸통의 50~70%')
 export const FEATURES = {
-  mouthRatio: { label: '입구 너비', basis: '몸통의', of: 'mouth', per: 'body' },
-  neckRatio: { label: '목 너비', basis: '몸통의', of: 'neck', per: 'body' },
-  baseRatio: { label: '바닥 너비', basis: '몸통의', of: 'base', per: 'body' },
-  bodyWidth: { label: '몸통 너비', basis: '높이의', of: 'body' },
-  bellyHeight: { label: '볼록한 곳 높이', basis: '높이의', of: 'bellyHeight' },
+  mouthRatio: { of: 'mouth', per: 'body' },
+  neckRatio: { of: 'neck', per: 'body' },
+  baseRatio: { of: 'base', per: 'body' },
+  bodyWidth: { of: 'body' },
+  bellyHeight: { of: 'bellyHeight' },
 };
 
 const OUTLINE_REGIONS = [
@@ -33,7 +32,6 @@ const OUTLINE_REGIONS = [
   ['목과 입구를', 0.8, 1.01],
 ];
 
-const pct = (v) => `${Math.round(v * 100)}%`;
 const tOf = (i) => i / (RINGS - 1);
 
 export function measure(radii) {
@@ -97,114 +95,116 @@ const PASS = { ok: true, hint: null };
 const fail = (hint) => ({ ok: false, hint });
 const SKIP = { ok: null, hint: null }; // 구멍이 없어 판단할 수 없음(개수 조건에서 실패 처리)
 
-// 조건 목록: 화면 표시(label, detail)와 판정(test)을 한곳에서 정의한다.
-export function buildChecks(goal) {
+// 세부 조건 여러 개를 화면의 한 줄로 묶는다. 모두 통과해야 ✓ 이고,
+// 틀리면 처음 틀린 세부 조건의 고칠 방향을 돌려준다.
+function line(label, tests) {
+  return {
+    label,
+    test: (ctx) => {
+      for (const t of tests) {
+        const r = t(ctx);
+        if (r.ok === false) return r;
+      }
+      return PASS;
+    },
+  };
+}
+
+function shapeTest(rule, guide, gm) {
   const S = TOLERANCE_SCALE;
+  if (rule.outline) {
+    const tol = rule.tolerance * S;
+    return ({ radii }) => {
+      let sq = 0;
+      for (let i = 0; i < RINGS; i++) sq += (radii[i] - guide[i]) ** 2;
+      if (Math.sqrt(sq / RINGS) / HEIGHT <= tol) return PASS;
+      let worst = null;
+      for (const [name, from, to] of OUTLINE_REGIONS) {
+        let sum = 0;
+        let n = 0;
+        for (let i = 0; i < RINGS; i++) {
+          if (tOf(i) >= from && tOf(i) < to) {
+            sum += radii[i] - guide[i];
+            n++;
+          }
+        }
+        const dev = sum / n;
+        if (!worst || Math.abs(dev) > Math.abs(worst.dev)) worst = { name, dev };
+      }
+      return fail(`${worst.name} 조금 더 ${worst.dev > 0 ? '좁혀' : '넓혀'} 주세요. (점선 모양 참고)`);
+    };
+  }
+  const f = FEATURES[rule.feature];
+  if (!f) throw new Error(`알 수 없는 모양 조건: ${rule.feature}`);
+  const lo = rule.target - rule.tolerance * S;
+  const hi = rule.target + rule.tolerance * S;
+  return ({ m }) => {
+    const v = featureValue(f, m);
+    if (v < lo) return fail(featureHint(f, m, gm, false));
+    if (v > hi) return fail(featureHint(f, m, gm, true));
+    return PASS;
+  };
+}
+
+function holeTests(spec) {
+  const S = TOLERANCE_SCALE;
+  const [min, max] = Array.isArray(spec.count) ? spec.count : [spec.count, spec.count];
+  const tests = [
+    ({ holes }) => {
+      if (holes.length < min) return fail(`구멍을 ${min - holes.length}개 더 뚫어 주세요.`);
+      if (holes.length > max) return fail(`구멍이 ${holes.length - max}개 많아요. 다시 만들 때는 ${min === max ? `${min}개` : `${min}~${max}개`}만 뚫어 주세요.`);
+      return PASS;
+    },
+  ];
+  if (spec.size) {
+    const allowed = [].concat(spec.size);
+    const names = allowed.map((s) => `'${HOLE_SIZES[s].label}'`).join(' 또는 ');
+    tests.push(({ holes }) => {
+      if (!holes.length) return SKIP;
+      const wrong = holes.filter((h) => !allowed.includes(h.size)).length;
+      return wrong ? fail(`다른 크기 구멍이 ${wrong}개 있어요. 다시 만들 때는 ${names} 크기로 뚫어 주세요.`) : PASS;
+    });
+  }
+  if (spec.band) {
+    const { from, to, label } = spec.band;
+    const tol = (spec.band.tolerance ?? 0.03) * S;
+    tests.push(({ holes }) => {
+      if (!holes.length) return SKIP;
+      const out = holes.filter((h) => h.y / HEIGHT < from - tol || h.y / HEIGHT > to + tol).length;
+      return out ? fail(`구멍을 ${label}에 만들어 주세요. 지금 ${out}개가 벗어나 있어요.`) : PASS;
+    });
+  }
+  if (spec.level) {
+    const tol = spec.level * S;
+    tests.push(({ holes }) => {
+      if (holes.length < 2) return SKIP;
+      const ts = holes.map((h) => h.y / HEIGHT);
+      return Math.max(...ts) - Math.min(...ts) <= tol ? PASS : fail('구멍들을 같은 높이에 나란히 뚫어 주세요.');
+    });
+  }
+  return tests;
+}
+
+// 조건 목록: 모양·구멍·무늬마다 한 줄. 줄 이름(label)은 레벨 데이터의 요약 문장이고,
+// 판정(test)은 그 줄에 속한 세부 조건을 모두 본다.
+export function buildChecks(goal) {
   const guide = guideRadii(goal);
   const gm = measure(guide);
   const checks = [];
-
-  for (const rule of goal.shape) {
-    if (rule.outline) {
-      const tol = rule.tolerance * S;
-      checks.push({
-        label: '전체 윤곽',
-        detail: '점선 모양과 비슷하게',
-        test: ({ radii }) => {
-          let sq = 0;
-          for (let i = 0; i < RINGS; i++) sq += (radii[i] - guide[i]) ** 2;
-          if (Math.sqrt(sq / RINGS) / HEIGHT <= tol) return PASS;
-          let worst = null;
-          for (const [name, from, to] of OUTLINE_REGIONS) {
-            let sum = 0;
-            let n = 0;
-            for (let i = 0; i < RINGS; i++) {
-              if (tOf(i) >= from && tOf(i) < to) {
-                sum += radii[i] - guide[i];
-                n++;
-              }
-            }
-            const dev = sum / n;
-            if (!worst || Math.abs(dev) > Math.abs(worst.dev)) worst = { name, dev };
-          }
-          return fail(`${worst.name} 조금 더 ${worst.dev > 0 ? '좁혀' : '넓혀'} 주세요. (점선 모양 참고)`);
-        },
-      });
-      continue;
-    }
-    const f = FEATURES[rule.feature];
-    if (!f) throw new Error(`알 수 없는 모양 조건: ${rule.feature}`);
-    const lo = rule.target - rule.tolerance * S;
-    const hi = rule.target + rule.tolerance * S;
-    checks.push({
-      label: f.label,
-      detail: `${f.basis} ${pct(lo)}~${pct(hi)}`,
-      test: ({ m }) => {
-        const v = featureValue(f, m);
-        if (v < lo) return fail(featureHint(f, m, gm, false));
-        if (v > hi) return fail(featureHint(f, m, gm, true));
-        return PASS;
-      },
-    });
+  if (goal.shape.length) {
+    if (!goal.shapeText) throw new Error(`${goal.id ?? '목표'}: 모양 요약 문장(shapeText)이 없어요.`);
+    checks.push(line(goal.shapeText, goal.shape.map((rule) => shapeTest(rule, guide, gm))));
   }
-
   if (goal.holes) {
-    const spec = goal.holes;
-    const [min, max] = Array.isArray(spec.count) ? spec.count : [spec.count, spec.count];
-    checks.push({
-      label: '구멍 개수',
-      detail: min === max ? `${min}개` : `${min}~${max}개`,
-      test: ({ holes }) => {
-        if (holes.length < min) return fail(`구멍을 ${min - holes.length}개 더 뚫어 주세요.`);
-        if (holes.length > max) return fail(`구멍이 ${holes.length - max}개 많아요. 다시 만들 때는 ${min === max ? `${min}개` : `${min}~${max}개`}만 뚫어 주세요.`);
-        return PASS;
-      },
-    });
-    if (spec.size) {
-      const allowed = [].concat(spec.size);
-      const names = allowed.map((s) => `'${HOLE_SIZES[s].label}'`).join(' 또는 ');
-      checks.push({
-        label: '구멍 크기',
-        detail: names,
-        test: ({ holes }) => {
-          if (!holes.length) return SKIP;
-          const wrong = holes.filter((h) => !allowed.includes(h.size)).length;
-          return wrong ? fail(`다른 크기 구멍이 ${wrong}개 있어요. 다시 만들 때는 ${names} 크기로 뚫어 주세요.`) : PASS;
-        },
-      });
-    }
-    if (spec.band) {
-      const { from, to, label } = spec.band;
-      const tol = (spec.band.tolerance ?? 0.03) * S;
-      checks.push({
-        label: '구멍 위치',
-        detail: `${label} (높이 ${pct(from)}~${pct(to)})`,
-        test: ({ holes }) => {
-          if (!holes.length) return SKIP;
-          const out = holes.filter((h) => h.y / HEIGHT < from - tol || h.y / HEIGHT > to + tol).length;
-          return out ? fail(`구멍을 ${label}에 만들어 주세요. 지금 ${out}개가 벗어나 있어요.`) : PASS;
-        },
-      });
-    }
-    if (spec.level) {
-      const tol = spec.level * S;
-      checks.push({
-        label: '구멍 높이 맞추기',
-        detail: '같은 높이에 나란히',
-        test: ({ holes }) => {
-          if (holes.length < 2) return SKIP;
-          const ts = holes.map((h) => h.y / HEIGHT);
-          return Math.max(...ts) - Math.min(...ts) <= tol ? PASS : fail('구멍들을 같은 높이에 나란히 뚫어 주세요.');
-        },
-      });
-    }
+    if (!goal.holes.text) throw new Error(`${goal.id ?? '목표'}: 구멍 요약 문장(holes.text)이 없어요.`);
+    checks.push(line(goal.holes.text, holeTests(goal.holes)));
   }
   if (goal.patterns?.none) {
-    checks.push({
-      label: '무늬',
-      detail: '새기지 않기',
-      test: ({ patterns }) => (patterns.length ? fail('민무늬토기는 무늬가 없어요. 다시 만들 때는 무늬를 새기지 마세요.') : PASS),
-    });
+    checks.push(
+      line('무늬가 없어요', [
+        ({ patterns }) => (patterns.length ? fail('민무늬토기는 무늬가 없어요. 다시 만들 때는 무늬를 새기지 마세요.') : PASS),
+      ]),
+    );
   }
   return checks;
 }
