@@ -12,7 +12,13 @@ import {
   wallAt,
   ringY,
   isNearEdge,
-  HEIGHT,
+  topY,
+  RINGS,
+  BASE_RINGS,
+  STACK_RINGS,
+  softness,
+  grabMinY,
+  deformWeights,
   HOLE_SIZES,
   MAX_HOLES,
 } from './pottery.js';
@@ -24,7 +30,7 @@ import { step, linesOf, IdleTimer } from './flow.js';
 const GAME_TITLE = '선사시대 토기 공방';
 
 const HINTS = {
-  shape: { title: '모양 도구', text: '도자기 옆면을 잡고 바깥으로 당기면 넓어지고, 안쪽으로 밀면 좁아져요.' },
+  shape: { title: '모양 도구', text: '도자기 옆면을 잡고 바깥으로 당기면 넓어지고, 안쪽으로 밀면 좁아져요. 쌓기를 누르면 위로 흙을 더 쌓아요.' },
   hole: { title: '구멍 도구', text: '구멍 낼 곳을 누른 채 위치를 맞추고, 손을 떼면 구멍이 뚫려요.' },
   pattern: { title: '무늬 도구', text: '도자기 겉면을 손가락으로 그어 무늬를 새겨요. 도구 옆에서 무늬 모양을 고를 수 있어요.' },
   zoom: { title: '확대·축소 도구', text: '두 손가락을 벌리거나 오므려서 크게 또는 작게 볼 수 있어요. 도구 옆 막대로도 조절해요.' },
@@ -40,6 +46,8 @@ const MESSAGES = {
   range: '더 이상 넓히거나 좁힐 수 없어요.',
   holes: '구멍끼리 붙지 않도록 여기까지만 바꿀 수 있어요.',
   reset: '처음 모양으로 돌아왔어요. 되돌리기로 취소할 수 있어요.',
+  notBuilt: '토기를 끝까지 쌓아야 제출할 수 있어요. 쌓기를 눌러 주세요.',
+  hardened: '아래쪽은 이미 굳어서 잡을 수 없어요. 최근에 쌓은 위쪽을 잡아 주세요.',
 };
 const HISTORY_LIMIT = 50;
 const EDGE_INSIDE_PX = 44; // 윤곽 안쪽으로 이만큼(화면 px)까지 눌러도 옆면을 잡은 것으로 본다
@@ -54,6 +62,7 @@ const canvas = stage.renderer.domElement;
 
 const state = {
   radii: createInitialRadii(),
+  built: BASE_RINGS, // 쌓은 고리 수
   holes: [],
   patterns: [],
   tool: 'shape',
@@ -68,7 +77,7 @@ const ui = new CanvasUI(handleAction);
 
 // ── 상태 변경 ──────────────────────────────────────────────────
 function snapshot() {
-  return { radii: state.radii.slice(), holes: state.holes.slice(), patterns: state.patterns.slice() };
+  return { radii: state.radii.slice(), built: state.built, holes: state.holes.slice(), patterns: state.patterns.slice() };
 }
 
 function pushHistory(prev) {
@@ -82,8 +91,8 @@ function liveResult() {
 }
 
 function changed() {
-  pottery.update(state.radii, state.holes, state.patterns);
-  ui.update({ radii: state.radii, holes: state.holes, canUndo: history.length > 0, live: liveResult() });
+  pottery.update(state.radii, state.built, state.holes, state.patterns);
+  ui.update({ radii: state.radii, built: state.built, holes: state.holes, canUndo: history.length > 0, live: liveResult() });
 }
 
 function setTool(tool) {
@@ -99,6 +108,7 @@ function startLevel(index) {
   state.level = index;
   state.checks = buildChecks(level);
   state.radii = createInitialRadii();
+  state.built = BASE_RINGS;
   state.holes = [];
   state.patterns = [];
   history.length = 0;
@@ -114,6 +124,10 @@ function startLevel(index) {
 
 // 제출하면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
 function submit() {
+  if (state.built < RINGS) {
+    ui.toast(MESSAGES.notBuilt);
+    return;
+  }
   const { pass, results } = liveResult();
   flow = step(flow, { type: 'submit', pass }, content);
   ui.showResult({ pass, checks: state.checks, results });
@@ -195,10 +209,16 @@ function handleAction(id, value) {
   } else if (id === 'reset') {
     pushHistory(snapshot());
     state.radii = createInitialRadii();
+    state.built = BASE_RINGS;
     state.holes = [];
     state.patterns = [];
     changed();
     ui.toast(MESSAGES.reset);
+  } else if (id === 'stack' && state.built < RINGS) {
+    // 지금 입구 그대로 위로 한 층 올린다. 아래 층들은 그대로 두고 조작할 수 있는 부분만 늘어난다.
+    pushHistory(snapshot());
+    state.built = Math.min(state.built + STACK_RINGS, RINGS);
+    changed();
   } else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
   else if (id === 'submit') submit();
   else if (id === 'rotate:left') stage.rotateStep(-1);
@@ -215,23 +235,29 @@ let hover = null; // 마우스 hover 위치(개발용 미리보기)
 
 // 모양 도구: 드래그 평면 위에서 윤곽 끝 근처를 눌렀을 때만 (y, 평면 점) 을 돌려준다.
 // 가운데를 누르면 변형 방향이 모호하므로 null 을 돌려주어 회전으로 넘긴다.
+// 윤곽 끝이어도 최근 두 층보다 아래면 { locked: true } 를 돌려준다(잡지 않고 회전으로 넘긴다).
 function edgeGrab(x, y) {
   const { plane, right } = stage.dragFrame();
   const p = stage.ray(x, y).intersectPlane(plane, hitPoint);
   if (!p) return null;
   const wpp = stage.worldPerPixel();
-  if (!isNearEdge(state.radii, p.y, p.dot(right), EDGE_INSIDE_PX * wpp, EDGE_OUTSIDE_PX * wpp)) return null;
+  if (!isNearEdge(state.radii, p.y, p.dot(right), EDGE_INSIDE_PX * wpp, EDGE_OUTSIDE_PX * wpp, state.built)) return null;
+  if (p.y < grabMinY(state.built)) return { locked: true, y: p.y };
   return { plane, right, y: p.y };
 }
 
 function tryStartDeform(x, y) {
   const grab = edgeGrab(x, y);
-  if (!grab) return null;
+  if (grab?.locked) {
+    ui.toast(MESSAGES.hardened);
+    showGrabArea(grab); // 누르고 있는 동안 붉게 보여 준다(손을 떼면 사라진다).
+  }
+  if (!grab || grab.locked) return null;
   const { plane, right } = grab;
   const o = {
     kind: 'deform',
     base: state.radii.slice(),
-    yGrab: THREE.MathUtils.clamp(grab.y, ringY(1), HEIGHT),
+    yGrab: THREE.MathUtils.clamp(grab.y, ringY(1), topY(state.built)),
     plane,
     right,
     startY: y,
@@ -241,7 +267,9 @@ function tryStartDeform(x, y) {
   };
   o.s0 = dragCoord(o, x);
   o.side = Math.sign(o.s0) || 1;
-  marks.showBand(state.radii, o.yGrab);
+  o.soft = softness(state.built);
+  o.weights = deformWeights(o.yGrab, state.built, o.soft);
+  marks.showArea(state.radii, o.weights, state.built);
   return o;
 }
 
@@ -256,9 +284,9 @@ function dragCoord(o, x) {
 function applyDeform(o) {
   const s = dragCoord(o, o.x);
   if (s === null) return;
-  const limited = deformProfile(o.base, state.holes, o.yGrab, o.side * (s - o.s0), state.radii);
-  pottery.update(state.radii, state.holes);
-  marks.showBand(state.radii, o.yGrab);
+  const limited = deformProfile(o.base, state.holes, o.yGrab, o.side * (s - o.s0), state.radii, state.built, o.soft);
+  pottery.update(state.radii, state.built, state.holes);
+  marks.showArea(state.radii, o.weights, state.built);
   ui.update({ radii: state.radii, live: liveResult() });
   if (limited && limited !== o.limited) ui.toast(MESSAGES[limited]);
   o.limited = limited;
@@ -268,7 +296,7 @@ function finishDeform(o) {
   applyDeform(o);
   marks.hide();
   if (state.radii.some((v, i) => Math.abs(v - o.base[i]) > 1e-5)) {
-    pushHistory({ radii: o.base, holes: state.holes.slice(), patterns: state.patterns.slice() });
+    pushHistory({ radii: o.base, built: state.built, holes: state.holes.slice(), patterns: state.patterns.slice() });
     changed();
   }
 }
@@ -276,7 +304,7 @@ function finishDeform(o) {
 // 누른 곳의 구멍 후보를 만들고 미리보기를 보여 준다.
 function previewHole(o, x, y) {
   const hit = stage.pick(x, y, pottery.mesh);
-  const wall = hit && wallAt(state.radii, hit.point);
+  const wall = hit && wallAt(state.radii, hit.point, state.built);
   o.onPot = Boolean(hit);
   if (!wall) {
     o.candidate = null;
@@ -285,7 +313,7 @@ function previewHole(o, x, y) {
   }
   const size = state.holeSize;
   o.candidate = { y: wall.y, theta: wall.theta, rho: HOLE_SIZES[size].rho, size };
-  o.reason = checkNewHole(state.radii, state.holes, o.candidate);
+  o.reason = checkNewHole(state.radii, state.holes, o.candidate, state.built);
   marks.showHole(state.radii, o.candidate, !o.reason, wall.inner);
 }
 
@@ -307,7 +335,7 @@ function finishHole(o) {
 // 무늬 도구: 바깥 옆면을 맞히면 점을 더해 바로 덧그리고, 벗어나면 null 로 획을 끊는다.
 function carve(o) {
   const hit = stage.pick(o.x, o.y, pottery.mesh);
-  const wall = hit && wallAt(state.radii, hit.point);
+  const wall = hit && wallAt(state.radii, hit.point, state.built);
   const pts = o.stroke.points;
   if (wall && !wall.inner) {
     if (appendPoint(state.radii, o.stroke, wall.y, wall.theta)) patternTex.draw(state.radii, state.patterns, o.stroke);
@@ -426,7 +454,8 @@ function endPointer(e, cancelled) {
   const o = op;
   op = null;
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-  if (o.kind === 'ui') {
+  if (o.kind === 'orbit') marks.hide(); // 잡을 수 없는 곳을 눌러 띄운 붉은 표시를 지운다.
+  else if (o.kind === 'ui') {
     if (cancelled) ui.pointerCancel();
     else ui.pointerUp(e.clientX, e.clientY);
   } else if (o.kind === 'deform') {
@@ -483,8 +512,15 @@ function updateHover() {
     return;
   }
   const grab = edgeGrab(x, y);
-  if (grab) marks.showBand(state.radii, THREE.MathUtils.clamp(grab.y, ringY(1), HEIGHT));
+  if (grab) showGrabArea(grab);
   else marks.hide();
+}
+
+// 잡을 수 있는 곳은 실제 변형 세기로, 잡을 수 없는 곳은 누른 높이 둘레를 붉게(굳기와 상관없이 잘 보이게) 칠한다.
+function showGrabArea(grab) {
+  const y = THREE.MathUtils.clamp(grab.y, ringY(1), topY(state.built));
+  if (grab.locked) marks.showArea(state.radii, deformWeights(y, state.built), state.built, true);
+  else marks.showArea(state.radii, deformWeights(y, state.built, softness(state.built)), state.built);
 }
 
 // ── 시작 ──────────────────────────────────────────────────────
