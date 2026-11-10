@@ -189,41 +189,89 @@ test('쌓기: 쌓지 않은 고리는 변형되지 않고 입구 반지름을 �
 
 test('쌓기: 최근 층은 크게, 아래 층일수록 훨씬 적게 변형된다', () => {
   const base = P.createInitialRadii();
-  const built = P.BASE_RINGS + P.STACK_RINGS * 2;
+  const built = P.BASE_RINGS + P.STACK_RINGS * 4;
   const soft = P.softness(built);
   const moved = (ring) => {
     const out = new Float32Array(P.RINGS);
     P.deformProfile(base, [], P.ringY(ring), 0.2, out, built, soft);
     return out[ring] - base[ring];
   };
-  const from = P.freshLayerStart(built);
+  const from = built - 12; // 굳기 기준 높이 = 고리 12개
   const fresh = moved(built - 4);
-  const oneDown = moved(from - P.STACK_RINGS / 2);
-  const twoDown = moved(from - P.STACK_RINGS * 1.5);
+  const oneDown = moved(from - 6);
+  const twoDown = moved(from - 18);
   assert.ok(fresh > 0.18, `fresh ${fresh}`);
   assert.ok(oneDown < fresh * 0.85, `oneDown ${oneDown}`);
   assert.ok(twoDown < oneDown * 0.7, `twoDown ${twoDown}`);
 });
 
-test('굳기: 최근 층 안은 1, 한 층 아래는 0.5 배', () => {
-  const built = P.BASE_RINGS + P.STACK_RINGS * 2;
+test('굳기: 입구에서 고리 12개 높이 안은 1, 그보다 12개 아래는 0.5 배(층 수와 무관)', () => {
+  const built = P.BASE_RINGS + P.STACK_RINGS * 4;
   const soft = P.softness(built);
-  const from = P.freshLayerStart(built);
-  for (let i = from; i < built; i++) assert.equal(soft[i], 1);
-  assert.ok(Math.abs(soft[from - P.STACK_RINGS] - 0.5) < 1e-6);
+  const from = built - 12;
+  for (let i = from; i < built; i++) assert.ok(Math.abs(soft[i] - 1) < 1e-6);
+  assert.ok(Math.abs(soft[from - 12] - 0.5) < 1e-6);
   for (let i = 1; i < built; i++) assert.ok(soft[i] >= soft[i - 1]);
 });
 
 test('쌓기: 지금 입구보다 위에는 구멍을 뚫을 수 없다', () => {
   const r = P.createInitialRadii();
-  const built = P.BASE_RINGS;
+  const built = P.BASE_RINGS + P.STACK_RINGS * 2; // 처음 부분만으로는 구멍이 들어갈 높이가 안 된다
   assert.equal(P.checkNewHole(r, [], hole(P.topY(built) + 0.2, 0), built), 'edge');
   assert.equal(P.checkNewHole(r, [], hole(P.topY(built) / 2 + 0.05, 0), built), null);
 });
 
-test('잡기: 최근 두 층 안에서만 잡을 수 있다', () => {
+test('잡기: 최근 세 층 안에서만 잡을 수 있다', () => {
   assert.equal(P.grabMinY(P.BASE_RINGS), 0); // 처음 부분만 있을 때
   assert.equal(P.grabMinY(P.BASE_RINGS + P.STACK_RINGS), 0); // 처음 부분 + 한 층
-  assert.equal(P.grabMinY(P.BASE_RINGS + P.STACK_RINGS * 2), P.ringY(P.BASE_RINGS));
-  assert.equal(P.grabMinY(P.RINGS), P.ringY(P.RINGS - 2 * P.STACK_RINGS));
+  assert.equal(P.grabMinY(P.BASE_RINGS + P.STACK_RINGS * 2), 0); // 처음 부분 + 두 층
+  assert.equal(P.grabMinY(P.BASE_RINGS + P.STACK_RINGS * 3), P.ringY(P.BASE_RINGS));
+  assert.equal(P.grabMinY(P.RINGS), P.ringY(P.RINGS - 3 * P.STACK_RINGS));
+});
+
+// 높이 1.0 에 뾰족하게 튀어나온 고리 하나가 있는 모양
+function spiky() {
+  const r = P.createInitialRadii();
+  const g = Math.round((1.0 / P.HEIGHT) * (P.RINGS - 1));
+  r[g] += 0.2;
+  return { r, g };
+}
+
+test('다듬기: 튀어나온 고리가 이웃 쪽으로 낮아짐', () => {
+  const { r, g } = spiky();
+  const before = r[g];
+  P.smoothProfile(r, [], P.ringY(g));
+  assert.ok(r[g] < before - 0.05, `${before} → ${r[g]}`);
+  assert.ok(r[g] > 0.64);
+});
+
+test('다듬기: 문지른 곳에서 먼 고리와 바닥·입구는 그대로', () => {
+  const { r, g } = spiky();
+  const before = r.slice();
+  P.smoothProfile(r, [], P.ringY(g));
+  assert.equal(r[0], before[0]);
+  assert.equal(r[P.RINGS - 1], before[P.RINGS - 1]);
+  const far = Math.round((0.3 / P.HEIGHT) * (P.RINGS - 1));
+  assert.ok(Math.abs(r[far] - before[far]) < 1e-6);
+});
+
+test('다듬기: 모양 도구보다 좁은 범위', () => {
+  const near = P.deformWeights(1.0, P.RINGS, null, P.SMOOTH_SIGMA);
+  const wide = P.deformWeights(1.0);
+  const count = (w) => w.filter((v) => v > 0.1).length;
+  assert.ok(count(near) < count(wide));
+});
+
+test('구멍 자리: 같은 간격으로 놓이고, 모두 뚫어도 겹치지 않는다', () => {
+  const r = P.createInitialRadii().fill(1.2);
+  const rho = P.HOLE_SIZES.medium.rho;
+  const slots = P.holeSlots(r, 1.7, rho);
+  assert.ok(slots.length >= 5 && slots.length <= P.MAX_HOLES, `${slots.length}`);
+  const step = (2 * Math.PI) / slots.length;
+  slots.forEach((s, k) => assert.ok(Math.abs(P.wrapAngle(s.theta - k * step)) < 1e-9));
+  const holes = [];
+  for (const s of slots) {
+    assert.equal(P.checkNewHole(r, holes, { ...s, size: 'medium' }), null);
+    holes.push(s);
+  }
 });

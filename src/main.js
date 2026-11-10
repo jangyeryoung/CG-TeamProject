@@ -19,8 +19,12 @@ import {
   softness,
   grabMinY,
   deformWeights,
+  smoothProfile,
+  SMOOTH_SIGMA,
   HOLE_SIZES,
   MAX_HOLES,
+  HEIGHT,
+  holeSlots,
 } from './pottery.js';
 import { PatternTexture, appendPoint, splitStroke } from './patterns.js';
 import { LEVELS, STORY, ENDING } from './goals.js';
@@ -33,6 +37,7 @@ const HINTS = {
   shape: { title: '모양 도구', text: '도자기 옆면을 잡고 바깥으로 당기면 넓어지고, 안쪽으로 밀면 좁아져요. 쌓기를 누르면 위로 흙을 더 쌓아요.' },
   hole: { title: '구멍 도구', text: '구멍 낼 곳을 누른 채 위치를 맞추고, 손을 떼면 구멍이 뚫려요.' },
   pattern: { title: '무늬 도구', text: '도자기 겉면을 손가락으로 그어 무늬를 새겨요. 도구 옆에서 무늬 모양을 고를 수 있어요.' },
+  smooth: { title: '다듬기 도구', text: '각지게 튀어나온 곳을 손가락으로 문지르면 매끈해져요. ' },
   zoom: { title: '확대·축소 도구', text: '두 손가락을 벌리거나 오므려서 크게 또는 작게 볼 수 있어요. 도구 옆 막대로도 조절해요.' },
 };
 const ORBIT_HINT = '빈 곳을 끌거나 아래 화살표 버튼을 누르면 도자기를 돌려 볼 수 있어요.';
@@ -46,12 +51,14 @@ const MESSAGES = {
   range: '더 이상 넓히거나 좁힐 수 없어요.',
   holes: '구멍끼리 붙지 않도록 여기까지만 바꿀 수 있어요.',
   reset: '처음 모양으로 돌아왔어요. 되돌리기로 취소할 수 있어요.',
-  notBuilt: '토기를 끝까지 쌓아야 제출할 수 있어요. 쌓기를 눌러 주세요.',
+  notBuilt: '토기를 끝까지 쌓아야 다음 단계로 갈 수 있어요. 쌓기를 눌러 주세요.',
   hardened: '아래쪽은 이미 굳어서 잡을 수 없어요. 최근에 쌓은 위쪽을 잡아 주세요.',
 };
 const HISTORY_LIMIT = 50;
 const EDGE_INSIDE_PX = 44; // 윤곽 안쪽으로 이만큼(화면 px)까지 눌러도 옆면을 잡은 것으로 본다
 const EDGE_OUTSIDE_PX = 28; // 윤곽 바깥쪽 허용 폭(손가락 하나 폭)
+const SMOOTH_STEP_PX = 6; // 다듬기: 손가락이 이만큼(화면 px) 움직일 때마다 한 번 다듬는다
+const SMOOTH_MAX_STEPS = 4; // 한 프레임에 다듬는 최대 횟수
 
 const stage = new Stage(document.querySelector('#app'));
 const patternTex = new PatternTexture();
@@ -66,12 +73,14 @@ const state = {
   holes: [],
   patterns: [],
   tool: 'shape',
+  phase: 'shape', // 제작 단계: 'shape'(모양·쌓기) → 'smooth'(다듬기) → 'decorate'(구멍·무늬, 레벨에 필요할 때만)
   holeSize: 'medium',
   patternKind: 'free',
   level: 0,
   checks: [],
 };
 const history = []; // 작업 단위 스냅샷 { radii, holes, patterns }
+let phaseStart = 0; // 지금 단계를 시작할 때의 history 길이 — 앞 단계의 작업으로는 되돌리지 않는다(단계는 앞으로만 간다)
 
 const ui = new CanvasUI(handleAction);
 
@@ -90,13 +99,31 @@ function liveResult() {
   return judge(state.checks, state.radii, state.holes, state.patterns);
 }
 
+function canUndo() {
+  return history.length > phaseStart;
+}
+
 function changed() {
   pottery.update(state.radii, state.built, state.holes, state.patterns);
-  ui.update({ radii: state.radii, built: state.built, holes: state.holes, canUndo: history.length > 0, live: liveResult() });
+  ui.update({ radii: state.radii, built: state.built, holes: state.holes, canUndo: canUndo(), live: liveResult() });
+  updateSlots();
+}
+
+// 구멍 도구를 쓰는 동안 레벨의 구멍 높이(band 가운데)에 뚫어야 할 자리를 희미하게 보여 준다.
+// 자리 크기는 고른 구멍 크기를 따른다.
+function updateSlots() {
+  const band = LEVELS[state.level].holes?.band;
+  if (state.tool !== 'hole' || !band) {
+    marks.hideSlots();
+    return;
+  }
+  const y = ((band.from + band.to) / 2) * HEIGHT;
+  marks.showSlots(state.radii, holeSlots(state.radii, y, HOLE_SIZES[state.holeSize].rho), state.holes);
 }
 
 function setTool(tool) {
   state.tool = tool;
+  updateSlots();
   marks.hide();
   stage.setMode(tool);
   ui.update({ tool, hint: { ...HINTS[tool], sub: ORBIT_HINT } });
@@ -118,16 +145,53 @@ function startLevel(index) {
   stage.setAutoRotate(false);
   ui.update({ goal: level, goalIndex: index, goalCount: LEVELS.length, checks: state.checks, guide: guideRadii(level), hintOpen: false });
   changed();
-  setTool('shape');
+  setPhase('shape');
   resize(); // 안내 글 높이까지 반영한 빈 영역으로 3D 화면을 맞춘다.
 }
 
-// 제출하면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
-function submit() {
-  if (state.built < RINGS) {
+// ── 제작 단계 ─────────────────────────────────────────────────
+// 모양+쌓기 → 다듬기 → 구멍·무늬 → 완성. 꾸미기 단계에는 레벨 조건에 있는 도구만 두고, 하나도 없으면 건너뛴다.
+function decorTools(level) {
+  const tools = [];
+  if (level.holes) tools.push('hole');
+  if (level.patterns && !level.patterns.none) tools.push('pattern');
+  return tools;
+}
+
+function phaseTools(phase) {
+  if (phase === 'decorate') return decorTools(LEVELS[state.level]);
+  return [phase]; // 'shape' | 'smooth' 은 같은 이름의 도구 하나
+}
+
+function phases() {
+  return ['shape', 'smooth', ...(decorTools(LEVELS[state.level]).length ? ['decorate'] : [])];
+}
+
+// 단계를 바꾸면 그 단계의 도구(+확대·축소)만 보이고, 되돌리기는 이 단계에서 한 작업까지만 된다.
+function setPhase(phase) {
+  const list = phases();
+  state.phase = phase;
+  phaseStart = history.length;
+  const tools = phaseTools(phase);
+  // 도구 목록과 고른 도구를 함께 넘겨 배치가 사라진 도구를 기준으로 계산되지 않게 한다.
+  ui.update({ phase, tools: [...tools, 'zoom'], tool: tools[0], lastPhase: phase === list.at(-1), canUndo: canUndo() });
+  setTool(tools[0]);
+}
+
+// 오른쪽 아래 버튼: 다음 단계로, 마지막 단계면 완성. 모양 단계는 끝까지 쌓아야 넘어간다.
+function nextPhase() {
+  if (state.phase === 'shape' && state.built < RINGS) {
     ui.toast(MESSAGES.notBuilt);
     return;
   }
+  const list = phases();
+  const i = list.indexOf(state.phase);
+  if (i === list.length - 1) finish();
+  else setPhase(list[i + 1]);
+}
+
+// 마지막 단계를 마치면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
+function finish() {
   const { pass, results } = liveResult();
   flow = step(flow, { type: 'submit', pass }, content);
   ui.showResult({ pass, checks: state.checks, results });
@@ -139,7 +203,7 @@ function submit() {
 const content = { story: STORY, levels: LEVELS, ending: ENDING };
 let flow = { scene: 'title', level: 0, line: 0 };
 
-// 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 submit 이 띄운다.
+// 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 finish 가 띄운다.
 function go(event) {
   const prev = flow;
   flow = step(flow, event, content);
@@ -200,13 +264,14 @@ function handleAction(id, value) {
   else if (id.startsWith('size:')) {
     state.holeSize = id.slice(5);
     ui.update({ holeSize: state.holeSize });
+    updateSlots();
   } else if (id.startsWith('pattern:')) {
     state.patternKind = id.slice(8);
     ui.update({ patternKind: state.patternKind });
-  } else if (id === 'undo' && history.length) {
+  } else if (id === 'undo' && canUndo()) {
     Object.assign(state, history.pop());
     changed();
-  } else if (id === 'reset') {
+  } else if (id === 'reset' && state.phase === 'shape') {
     pushHistory(snapshot());
     state.radii = createInitialRadii();
     state.built = BASE_RINGS;
@@ -214,13 +279,13 @@ function handleAction(id, value) {
     state.patterns = [];
     changed();
     ui.toast(MESSAGES.reset);
-  } else if (id === 'stack' && state.built < RINGS) {
+  } else if (id === 'stack' && state.phase === 'shape' && state.built < RINGS) {
     // 지금 입구 그대로 위로 한 층 올린다. 아래 층들은 그대로 두고 조작할 수 있는 부분만 늘어난다.
     pushHistory(snapshot());
     state.built = Math.min(state.built + STACK_RINGS, RINGS);
     changed();
   } else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
-  else if (id === 'submit') submit();
+  else if (id === 'next') nextPhase();
   else if (id === 'rotate:left') stage.rotateStep(-1);
   else if (id === 'rotate:right') stage.rotateStep(1);
   else if (id === 'result:restart') go({ type: 'restart' });
@@ -235,7 +300,7 @@ let hover = null; // 마우스 hover 위치(개발용 미리보기)
 
 // 모양 도구: 드래그 평면 위에서 윤곽 끝 근처를 눌렀을 때만 (y, 평면 점) 을 돌려준다.
 // 가운데를 누르면 변형 방향이 모호하므로 null 을 돌려주어 회전으로 넘긴다.
-// 윤곽 끝이어도 최근 두 층보다 아래면 { locked: true } 를 돌려준다(잡지 않고 회전으로 넘긴다).
+// 윤곽 끝이어도 최근 세 층보다 아래면 { locked: true } 를 돌려준다(잡지 않고 회전으로 넘긴다).
 function edgeGrab(x, y) {
   const { plane, right } = stage.dragFrame();
   const p = stage.ray(x, y).intersectPlane(plane, hitPoint);
@@ -354,6 +419,44 @@ function finishPattern(o) {
   changed();
 }
 
+// 다듬기 도구: 바깥 옆면을 문지르는 동안 손가락 아래 좁은 띠를 다듬고, 그 범위를 그라데이션으로 보여 준다.
+// 손가락이 움직인 거리만큼만 다듬는다(가만히 누르고 있으면 바뀌지 않는다).
+function smoothAt(o) {
+  const hit = stage.pick(o.x, o.y, pottery.mesh);
+  const wall = hit && wallAt(state.radii, hit.point, state.built);
+  if (!wall || wall.inner) {
+    marks.hide();
+    o.lastX = null;
+    return;
+  }
+  if (o.lastX != null) o.travel += Math.hypot(o.x - o.lastX, o.y - o.lastY);
+  o.lastX = o.x;
+  o.lastY = o.y;
+  const steps = Math.min(Math.floor(o.travel / SMOOTH_STEP_PX), SMOOTH_MAX_STEPS);
+  o.travel = steps === SMOOTH_MAX_STEPS ? 0 : o.travel - steps * SMOOTH_STEP_PX;
+  let limited = null;
+  for (let k = 0; k < steps; k++) limited = smoothProfile(state.radii, state.holes, wall.y, state.built) ?? limited;
+  if (steps) {
+    pottery.update(state.radii, state.built, state.holes);
+    ui.update({ radii: state.radii, live: liveResult() });
+  }
+  if (limited && !o.limited) ui.toast(MESSAGES[limited]);
+  o.limited = limited;
+  showSmoothArea(wall.y);
+}
+
+function showSmoothArea(y) {
+  marks.showArea(state.radii, deformWeights(y, state.built, null, SMOOTH_SIGMA), state.built);
+}
+
+function finishSmooth(o) {
+  marks.hide();
+  if (state.radii.some((v, i) => Math.abs(v - o.base[i]) > 1e-5)) {
+    pushHistory({ radii: o.base, built: state.built, holes: state.holes.slice(), patterns: state.patterns.slice() });
+    changed();
+  }
+}
+
 // ── 포인터 입력 ────────────────────────────────────────────────
 // 모든 포인터 입력은 무조작 타이머를 다시 잰다.
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
@@ -392,7 +495,7 @@ canvas.addEventListener('pointerdown', (e) => {
     op = { kind: 'ui' };
   } else {
     stage.finishTween();
-    const hit = state.tool === 'hole' || state.tool === 'pattern' ? stage.pick(x, y, pottery.mesh) : null;
+    const hit = state.tool === 'hole' || state.tool === 'pattern' || state.tool === 'smooth' ? stage.pick(x, y, pottery.mesh) : null;
     op = state.tool === 'shape' ? tryStartDeform(x, y) : null;
     if (!op && hit && state.tool === 'hole') {
       op = { kind: 'hole', x, y, pending: false };
@@ -401,6 +504,10 @@ canvas.addEventListener('pointerdown', (e) => {
     if (!op && hit && state.tool === 'pattern') {
       op = { kind: 'pattern', stroke: { kind: state.patternKind, points: [] }, x, y, pending: false };
       carve(op);
+    }
+    if (!op && hit && state.tool === 'smooth') {
+      op = { kind: 'smooth', base: state.radii.slice(), x, y, lastX: null, lastY: null, travel: 0, limited: null, pending: false };
+      smoothAt(op);
     }
     if (!op && state.tool === 'zoom') op = { kind: 'pinch', mode: 'orbit', pointers: new Map([[e.pointerId, { x, y }]]) };
     op ??= { kind: 'orbit', lastX: x, lastY: y };
@@ -434,7 +541,7 @@ canvas.addEventListener('pointermove', (e) => {
     op.lastX = x;
     op.lastY = y;
   } else {
-    // 변형·구멍 미리보기·무늬는 프레임마다 한 번만 계산한다.
+    // 변형·구멍 미리보기·무늬·다듬기는 프레임마다 한 번만 계산한다.
     op.x = x;
     op.y = y;
     op.pending = true;
@@ -462,6 +569,8 @@ function endPointer(e, cancelled) {
     // 취소되어도 지금까지 보이는 모양을 그대로 확정한다(예고 없이 사라지지 않게).
     if (!cancelled) o.x = e.clientX;
     finishDeform(o);
+  } else if (o.kind === 'smooth') {
+    finishSmooth(o); // 취소되어도 지금까지 다듬은 모양을 그대로 확정한다.
   } else if (o.kind === 'hole') {
     if (cancelled) {
       marks.hide(); // 손을 떼지 않은 구멍은 만들지 않는다.
@@ -507,6 +616,13 @@ function updateHover() {
     previewHole({}, x, y);
     return;
   }
+  if (state.tool === 'smooth') {
+    const hit = stage.pick(x, y, pottery.mesh);
+    const wall = hit && wallAt(state.radii, hit.point, state.built);
+    if (wall && !wall.inner) showSmoothArea(wall.y);
+    else marks.hide();
+    return;
+  }
   if (state.tool !== 'shape') {
     marks.hide();
     return;
@@ -546,6 +662,7 @@ stage.renderer.setAnimationLoop((now) => {
     if (op.kind === 'deform') applyDeform(op);
     else if (op.kind === 'hole') previewHole(op, op.x, op.y);
     else if (op.kind === 'pattern') carve(op);
+    else if (op.kind === 'smooth') smoothAt(op);
   }
   if (!op && hover) updateHover();
   checkIdle(now);
