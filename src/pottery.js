@@ -12,10 +12,14 @@ export const FLOOR = 0.12; // 바닥 두께
 export const R_MIN = 0.22; // 바깥 반지름 최소(안쪽 공간이 막히지 않게)
 export const R_MAX = 1.4;
 export const MAX_HOLES = 12;
-// 쌓아 올리기: 처음에는 아래 BASE_RINGS 개만 주고, 쌓기 한 번에 STACK_RINGS 개씩 위로 올린다(16 + 12×4 = 64).
-export const BASE_RINGS = 16;
-export const STACK_RINGS = 12;
-const STIFF_DECAY = 0.5; // 가장 최근 층에서 한 층 높이만큼 내려갈 때마다 변형량에 곱하는 값(아래일수록 굳어 있다)
+// 쌓아 올리기: 처음에는 아래 BASE_RINGS 개만 주고, 쌓기 한 번에 STACK_RINGS 개씩 위로 올린다(8 + 8×7 = 64, 모두 8조각).
+export const BASE_RINGS = 8;
+export const STACK_RINGS = 8;
+// 굳기(높이 기준): 지금 입구에서 FRESH_H 안쪽은 모두 부드럽고, 그 아래로 STIFF_H 내려갈 때마다 변형량이 STIFF_DECAY 배.
+// 예전 한 층(고리 12개) 높이에 맞춘 값이라 층을 몇 조각으로 나누든 굳는 정도는 같다.
+const STIFF_DECAY = 0.5;
+const FRESH_H = (11 / (RINGS - 1)) * HEIGHT; // 고리 12개가 차지하는 높이(첫 고리~끝 고리)
+const STIFF_H = (12 / (RINGS - 1)) * HEIGHT;
 export const HOLE_SIZES = {
   small: { rho: 0.05, label: '작게' },
   medium: { rho: 0.075, label: '보통' },
@@ -26,6 +30,8 @@ const FOOT_WALL = 0.08; // 굽다리 벽 두께(가로)
 const SEGMENTS = 96; // 둘레 분할 수
 const LIP_STEPS = 6; // 둥근 입술 분할 수
 const BRUSH_SIGMA = 0.24; // 변형이 퍼지는 높이 범위(가우시안 표준편차)
+export const SMOOTH_SIGMA = 0.09; // 다듬기가 퍼지는 높이 범위(모양 도구보다 좁다)
+const SMOOTH_RATE = 0.5; // 다듬기 한 번에 이웃 평균 쪽으로 옮겨 가는 비율(가장 센 곳 기준)
 const HOLE_GAP = 0.03; // 구멍 사이 최소 간격
 const HOLE_TAPER = 0.4; // 구멍 간격 제한이 구역 밖에서 서서히 사라지는 높이 범위
 const HOLE_Y_MIN = FLOOR + 0.07; // 구멍 아래 끝이 내려갈 수 있는 높이
@@ -62,18 +68,17 @@ export function freshLayerStart(built) {
   return built > BASE_RINGS ? built - STACK_RINGS : 0;
 }
 
-// 손으로 잡을 수 있는 가장 낮은 높이: 최근에 쌓은 두 층 안에서만 잡을 수 있다.
-// 잡은 뒤 변형은 브러시·굳기에 따라 그 아래로도 퍼진다. (처음 부분은 16줄이라 층 단위로 짚는다)
+// 손으로 잡을 수 있는 가장 낮은 높이: 최근에 쌓은 세 층 안에서만 잡을 수 있다.
+// 잡은 뒤 변형은 브러시·굳기에 따라 그 아래로도 퍼진다.
 export function grabMinY(built) {
-  return ringY(freshLayerStart(freshLayerStart(built)));
+  return ringY(freshLayerStart(freshLayerStart(freshLayerStart(built))));
 }
 
-// 고리마다 변형 세기(0~1). 가장 최근 층은 1, 그 아래로는 한 층 내려갈 때마다 STIFF_DECAY 배.
+// 고리마다 변형 세기(0~1). 입구에서 FRESH_H 안쪽은 1, 그 아래로는 STIFF_H 내려갈 때마다 STIFF_DECAY 배.
 export function softness(built) {
-  const newest = ringY(freshLayerStart(built));
-  const layerH = ringY(STACK_RINGS);
+  const fresh = topY(built) - FRESH_H;
   const soft = new Float32Array(RINGS);
-  for (let i = 0; i < built; i++) soft[i] = STIFF_DECAY ** (Math.max(0, newest - ringY(i)) / layerH);
+  for (let i = 0; i < built; i++) soft[i] = STIFF_DECAY ** (Math.max(0, fresh - ringY(i)) / STIFF_H);
   return soft;
 }
 
@@ -106,10 +111,11 @@ export function wrapAngle(a) {
 // ── 변형 ────────────────────────────────────────────────────────
 // 높이 yGrab 을 잡았을 때 고리마다 손가락 이동을 따라가는 비율(0~1): 브러시(가우시안) × 굳기.
 // 변형 계산과 화면의 변형 영역 표시가 같은 값을 쓴다.
-export function deformWeights(yGrab, built = RINGS, soft = null) {
+// sigma 를 주면 그 범위로 퍼진다(다듬기는 SMOOTH_SIGMA).
+export function deformWeights(yGrab, built = RINGS, soft = null, sigma = BRUSH_SIGMA) {
   const w = new Float32Array(RINGS);
   for (let i = 0; i < built; i++) {
-    w[i] = (soft ? soft[i] : 1) * Math.exp(-((ringY(i) - yGrab) ** 2) / (2 * BRUSH_SIGMA ** 2));
+    w[i] = (soft ? soft[i] : 1) * Math.exp(-((ringY(i) - yGrab) ** 2) / (2 * sigma ** 2));
   }
   return w;
 }
@@ -160,6 +166,25 @@ export function deformProfile(base, holes, yGrab, delta, out, built = RINGS, sof
     const lower = Math.min(base[gi], Math.max(R_MIN, minR[gi]));
     if (-m > base[gi] - lower) return minR[gi] > R_MIN ? 'holes' : 'range';
   } else if (m > R_MAX - base[gi]) return 'range';
+  return null;
+}
+
+// 다듬기: 높이 y 근처(좁은 가우시안)의 고리를 위아래 이웃의 평균 쪽으로 옮겨 각진 곳을 펴 준다(제자리에서 바꾼다).
+// 맨 아래와 입구 고리는 그대로 둔다. 구멍 간격 때문에 더 줄일 수 없는 고리는 거기서 멈춘다.
+// 반환값: 구멍끼리 붙을 것 같아 이번 다듬기를 취소했으면 'holes', 아니면 null
+export function smoothProfile(radii, holes, y, built = RINGS) {
+  const w = deformWeights(y, built, null, SMOOTH_SIGMA);
+  const minR = holeMinRadii(radii, holes);
+  const prev = radii.slice();
+  for (let i = 1; i < built - 1; i++) {
+    const target = prev[i] + SMOOTH_RATE * w[i] * ((prev[i - 1] + prev[i + 1]) / 2 - prev[i]);
+    radii[i] = Math.max(target, Math.min(prev[i], Math.max(R_MIN, minR[i])));
+  }
+  radii.fill(radii[built - 1], built);
+  if (holes.length > 1 && !holesFit(radii, holes)) {
+    radii.set(prev);
+    return 'holes';
+  }
   return null;
 }
 

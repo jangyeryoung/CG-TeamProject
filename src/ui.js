@@ -43,6 +43,7 @@ const DEPENDS = {
   holes: ['chart'],
   guide: ['chart'],
   hint: ['hint'],
+  phase: ['toolbar', 'stack', 'submit'],
 };
 
 const SIDE_W = 200; // 제작 화면 오른쪽 열(힌트·제출 버튼) 너비
@@ -230,6 +231,18 @@ const ICONS = {
     ctx.lineTo(cx + size * .45, cy - size * .16);
     ctx.stroke();
   },
+  // 토기 옆면을 문지르는 물결 손길: 울퉁불퉁한 선이 매끈한 선으로 바뀐다
+  smooth(ctx, cx, cy, size) {
+    ctx.beginPath();
+    ctx.moveTo(cx - .36 * size, cy - .22 * size);
+    for (let i = 1; i <= 6; i++) ctx.lineTo(cx - .36 * size + i * .12 * size, cy - .22 * size + (i % 2 ? -.09 : .03) * size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - .36 * size, cy + .2 * size);
+    ctx.bezierCurveTo(cx - .12 * size, cy + .08 * size, cx + .12 * size, cy + .32 * size, cx + .36 * size, cy + .2 * size);
+    ctx.stroke();
+    arrowHead(ctx, cx, cy + .02 * size, Math.PI / 2, size * .12);
+  },
   // 흙 띠 세 줄을 쌓고 위로 올리는 화살표
   stack(ctx, cx, cy, size) {
     for (const [dy, w] of [[.30, .36], [.12, .36], [-.06, .36]]) {
@@ -283,6 +296,7 @@ export class CanvasUI {
     this.camera = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
     this.state = {
       tool: 'shape',
+      phase: 'make', // 'make' 빚기 | 'smooth' 제출 전 다듬기
       holeSize: 'medium',
       patternKind: 'free',
       zoom: 1,
@@ -335,7 +349,7 @@ export class CanvasUI {
     Object.assign(this.state, patch);
     for (const key of Object.keys(patch)) for (const p of DEPENDS[key] ?? []) this.panels[p].dirty = true;
     // 도구(옵션 패널), 목표·조건(힌트 드롭다운 높이), 힌트 펼침은 배치를 바꾼다.
-    if (this.W && ['tool', 'goal', 'checks', 'hint', 'hintOpen'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
+    if (this.W && ['tool', 'phase', 'goal', 'checks', 'hint', 'hintOpen'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
   }
 
   toast(text) {
@@ -491,20 +505,20 @@ export class CanvasUI {
     const w = r.w - 2 * pad;
     let y = r.y + pad + S(20);
     this.toolY = {};
-    for (const [id, label, icon] of [
-      ['tool:shape', '모양', 'shape'],
-      ['tool:hole', '구멍', 'hole'],
-      ['tool:pattern', '무늬', 'pattern'],
-      ['tool:zoom', '확대·축소', 'zoom'],
-    ]) {
+    const smoothing = this.state.phase === 'smooth';
+    const tools = smoothing
+      ? [['tool:smooth', '다듬기', 'smooth']]
+      : [['tool:shape', '모양', 'shape'], ['tool:hole', '구멍', 'hole'], ['tool:pattern', '무늬', 'pattern']];
+    for (const [id, label, icon] of [...tools, ['tool:zoom', '확대·축소', 'zoom']]) {
       this.addButton(id, 'toolbar', { x, y, w, h: S(96) }, { label, icon });
       this.toolY[id] = y;
       y += S(96) + S(12);
     }
     const bh = S(76);
     const by = r.y + r.h - pad - S(18) - bh;
-    this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
-    this.addButton('undo', 'toolbar', { x, y: by - bh - S(12), w, h: bh }, { label: '되돌리기', icon: 'undo' });
+    // 다듬기 중에는 '처음부터'(빚은 것을 모두 버림)를 숨기고 되돌리기만 둔다.
+    if (!smoothing) this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
+    this.addButton('undo', 'toolbar', { x, y: smoothing ? by : by - bh - S(12), w, h: bh }, { label: '되돌리기', icon: 'undo' });
   }
 
   // 선택한 도구 오른쪽에 붙는 옵션 패널(하위 탭). 옵션이 없는 도구는 null.
@@ -542,8 +556,14 @@ export class CanvasUI {
     const submit = { x: W - m - S(SIDE_W), y: H - m - S(72), w: S(SIDE_W), h: S(72) };
     const stack = { ...submit, y: submit.y - S(72) - S(12) };
     this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'hint' });
-    this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
-    this.addButton('submit', 'submit', submit, { label: '제출하기', icon: 'submit', primary: true });
+    // 다듬기 중: 쌓기 자리에 빚기로 돌아가는 버튼, 제출 자리에 결과로 넘어가는 버튼
+    if (this.state.phase === 'smooth') {
+      this.addButton('back', 'stack', stack, { label: '모양 고치기', icon: 'shape' });
+      this.addButton('finish', 'submit', submit, { label: '완성하기', icon: 'submit', primary: true });
+    } else {
+      this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
+      this.addButton('submit', 'submit', submit, { label: '제출하기', icon: 'submit', primary: true });
+    }
     this.panels.hintBtn.place(btn, dpr);
     this.panels.stack.place(stack, dpr);
     this.panels.submit.place(submit, dpr);
@@ -756,7 +776,7 @@ export class CanvasUI {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.textAlign = 'center';
-    if (b.icon === 'submit' || b.icon === 'hint' || b.icon === 'stack') {
+    if (b.panel === 'submit' || b.panel === 'hintBtn' || b.panel === 'stack') {
       ICONS[b.icon](ctx, x + b.w * .23, y + b.h / 2, b.h * .57);
       setFont(ctx, (b.primary ? 27 : 23) * s, 'display');
       ctx.textBaseline = 'middle';
@@ -885,7 +905,8 @@ export class CanvasUI {
     const s = this.s;
     const pad = 14 * s;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    const picture = this.art[`gesture-${this.state.tool}`];
+    // 다듬기는 따로 삽화가 없어 손가락으로 겉면을 긋는 무늬 삽화를 쓴다.
+    const picture = this.art[`gesture-${this.state.tool === 'smooth' ? 'pattern' : this.state.tool}`];
     const width = HINT_ART * s;
     if (picture) {
       const height = width * picture.height / picture.width;

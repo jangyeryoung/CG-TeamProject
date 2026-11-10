@@ -12,6 +12,7 @@ const VIEWS = {
   zoom: { zoom: 1, el: 0.24 }, // 확대·축소 도구: 모양 도구와 같은 시점에서 userZoom 으로 조절
   hole: { zoom: 0.68, el: 0.16 }, // 구멍 도구: 약 1.5배 확대
   pattern: { zoom: 1, el: 0.24 }, // 무늬 도구: 모양 도구와 같은 시점(자동 확대 없음)
+  smooth: { zoom: 1, el: 0.24 }, // 다듬기 도구: 모양 도구와 같은 시점
 };
 export const ZOOM_MIN = 0.7;
 export const ZOOM_MAX = 2.0;
