@@ -12,6 +12,10 @@ export const FLOOR = 0.12; // 바닥 두께
 export const R_MIN = 0.22; // 바깥 반지름 최소(안쪽 공간이 막히지 않게)
 export const R_MAX = 1.4;
 export const MAX_HOLES = 12;
+// 쌓아 올리기: 처음에는 아래 BASE_RINGS 개만 주고, 쌓기 한 번에 STACK_RINGS 개씩 위로 올린다(16 + 12×4 = 64).
+export const BASE_RINGS = 16;
+export const STACK_RINGS = 12;
+const STIFF_DECAY = 0.5; // 가장 최근 층에서 한 층 높이만큼 내려갈 때마다 변형량에 곱하는 값(아래일수록 굳어 있다)
 export const HOLE_SIZES = {
   small: { rho: 0.05, label: '작게' },
   medium: { rho: 0.075, label: '보통' },
@@ -25,7 +29,7 @@ const BRUSH_SIGMA = 0.24; // 변형이 퍼지는 높이 범위(가우시안 표�
 const HOLE_GAP = 0.03; // 구멍 사이 최소 간격
 const HOLE_TAPER = 0.4; // 구멍 간격 제한이 구역 밖에서 서서히 사라지는 높이 범위
 const HOLE_Y_MIN = FLOOR + 0.07; // 구멍 아래 끝이 내려갈 수 있는 높이
-const HOLE_Y_MAX = HEIGHT - 0.05; // 구멍 위 끝이 올라갈 수 있는 높이
+const HOLE_TOP_GAP = 0.05; // 구멍 위 끝과 지금 입구 사이 최소 간격
 const EDGE_STEPS = 32; // 구멍 경계 분할 수
 const GROOVE_DEPTH = 0.004; // 무늬 홈의 겉보기 깊이(법선을 기울이는 정도)
 const INNER_FROM = Math.ceil(((FLOOR + 0.05) / HEIGHT) * (RINGS - 1)); // 안쪽 벽이 시작되는 고리
@@ -48,12 +52,35 @@ export function ringY(i) {
   return (i / (RINGS - 1)) * HEIGHT;
 }
 
+// 지금까지 쌓은 높이(맨 위 고리의 높이). built = 쌓은 고리 수.
+export function topY(built) {
+  return ringY(built - 1);
+}
+
+// 가장 최근에 쌓은 층의 첫 고리. 처음 준 아랫부분만 있으면 0.
+export function freshLayerStart(built) {
+  return built > BASE_RINGS ? built - STACK_RINGS : 0;
+}
+
+// 손으로 잡을 수 있는 가장 낮은 높이: 최근에 쌓은 두 층 안에서만 잡을 수 있다.
+// 잡은 뒤 변형은 브러시·굳기에 따라 그 아래로도 퍼진다. (처음 부분은 16줄이라 층 단위로 짚는다)
+export function grabMinY(built) {
+  return ringY(freshLayerStart(freshLayerStart(built)));
+}
+
+// 고리마다 변형 세기(0~1). 가장 최근 층은 1, 그 아래로는 한 층 내려갈 때마다 STIFF_DECAY 배.
+export function softness(built) {
+  const newest = ringY(freshLayerStart(built));
+  const layerH = ringY(STACK_RINGS);
+  const soft = new Float32Array(RINGS);
+  for (let i = 0; i < built; i++) soft[i] = STIFF_DECAY ** (Math.max(0, newest - ringY(i)) / layerH);
+  return soft;
+}
+
+// 원통형 재료. 아직 쌓지 않은 고리도 맨 위 고리와 같은 반지름을 유지하므로,
+// 쌓으면 지금 입구 그대로 일자로 올라간다.
 export function createInitialRadii() {
-  const radii = new Float32Array(RINGS);
-  for (let i = 0; i < RINGS; i++) {
-    radii[i] = 0.62 + 0.08 * Math.sin(Math.PI * 0.9 * (i / (RINGS - 1)));
-  }
-  return radii;
+  return new Float32Array(RINGS).fill(0.64);
 }
 
 // 고리 사이는 선형 보간 — 메시도 고리 사이를 직선으로 잇기 때문에 화면과 계산이 일치한다.
@@ -66,8 +93,8 @@ export function radiusAt(radii, y) {
 
 // 윤곽(좌우 끝) 근처인가: 높이 y 에서 |s| 가 반지름보다 안쪽 inside ~ 바깥쪽 outside 이내.
 // 입구 윗단은 입술이 위로 솟아 있어 y 도 outside 만큼 위까지 허용한다.
-export function isNearEdge(radii, y, s, inside, outside) {
-  if (y < 0 || y > HEIGHT + outside) return false;
+export function isNearEdge(radii, y, s, inside, outside, built = RINGS) {
+  if (y < 0 || y > topY(built) + outside) return false;
   const d = Math.abs(s) - radiusAt(radii, y);
   return d >= -inside && d <= outside;
 }
@@ -77,6 +104,16 @@ export function wrapAngle(a) {
 }
 
 // ── 변형 ────────────────────────────────────────────────────────
+// 높이 yGrab 을 잡았을 때 고리마다 손가락 이동을 따라가는 비율(0~1): 브러시(가우시안) × 굳기.
+// 변형 계산과 화면의 변형 영역 표시가 같은 값을 쓴다.
+export function deformWeights(yGrab, built = RINGS, soft = null) {
+  const w = new Float32Array(RINGS);
+  for (let i = 0; i < built; i++) {
+    w[i] = (soft ? soft[i] : 1) * Math.exp(-((ringY(i) - yGrab) ** 2) / (2 * BRUSH_SIGMA ** 2));
+  }
+  return w;
+}
+
 function softMove(m, room) {
   if (room <= 1e-6) return 0;
   const k = room / 2;
@@ -86,13 +123,13 @@ function softMove(m, room) {
 // 잡은 높이를 중심으로 가우시안 가중치만큼 둘레 전체(축대칭)의 반지름을 바꾼다.
 // 항상 드래그 시작 형태(base)를 기준으로 계산하므로 누적 오차나 튐이 없다.
 // 한계(범위·구멍 간격)에 닿은 고리만 따로 멈추고, 나머지 고리는 계속 움직인다.
+// 쌓은 고리(built 개)만 바뀐다. soft(softness 결과)를 주면 고리마다 그만큼 변형량을 줄인다(없으면 모두 1).
 // 반환값: 잡은 높이 근처가 막혔을 때의 이유('range' | 'holes') 또는 null
-export function deformProfile(base, holes, yGrab, delta, out) {
-  const w = new Float32Array(RINGS);
-  for (let i = 0; i < RINGS; i++) w[i] = Math.exp(-((ringY(i) - yGrab) ** 2) / (2 * BRUSH_SIGMA ** 2));
+export function deformProfile(base, holes, yGrab, delta, out, built = RINGS, soft = null) {
+  const w = deformWeights(yGrab, built, soft);
   const minR = holeMinRadii(base, holes);
   const apply = (k) => {
-    for (let i = 0; i < RINGS; i++) {
+    for (let i = 0; i < built; i++) {
       const m = delta * k * w[i];
       // 이미 한계를 넘은 고리를 억지로 밀지 않는다.
       const lower = Math.min(base[i], Math.max(R_MIN, minR[i]));
@@ -100,6 +137,7 @@ export function deformProfile(base, holes, yGrab, delta, out) {
       // 여유의 절반까지는 손가락을 그대로 따르고, 그 뒤로는 한계에 점근한다(기울기가 이어져 각지지 않는다).
       out[i] = base[i] + Math.sign(m) * softMove(Math.abs(m), room);
     }
+    out.fill(out[built - 1], built); // 아직 쌓지 않은 고리는 입구 반지름을 따른다.
   };
   apply(1);
   if (holes.length > 1 && !holesFit(out, holes)) {
@@ -185,17 +223,17 @@ function holesFit(radii, holes) {
 }
 
 // 새 구멍을 뚫을 수 없으면 이유를, 가능하면 null 을 돌려준다.
-export function checkNewHole(radii, holes, hole) {
+export function checkNewHole(radii, holes, hole, built = RINGS) {
   if (holes.some((h) => holeDistance(h, radiusAt(radii, h.y), hole.y, hole.theta) < h.rho)) return 'inside';
   if (holes.length >= MAX_HOLES) return 'full';
-  if (hole.y - hole.rho < HOLE_Y_MIN || hole.y + hole.rho > HOLE_Y_MAX) return 'edge';
+  if (hole.y - hole.rho < HOLE_Y_MIN || hole.y + hole.rho > topY(built) - HOLE_TOP_GAP) return 'edge';
   if (holes.some((h) => holesOverlap(radii, h, hole))) return 'overlap';
   return null;
 }
 
 // 레이캐스트로 맞힌 점이 옆벽(바깥 또는 안쪽)이면 표면 좌표와 면을 돌려준다.
-export function wallAt(radii, p) {
-  if (p.y < FLOOR + 0.04 || p.y > HEIGHT) return null;
+export function wallAt(radii, p, built = RINGS) {
+  if (p.y < FLOOR + 0.04 || p.y > topY(built)) return null;
   const R = radiusAt(radii, p.y);
   const d = Math.hypot(p.x, p.z);
   const inner = Math.abs(d - (R - WALL)) < Math.abs(d - R);
@@ -213,9 +251,11 @@ for (let j = 0; j <= SEGMENTS; j++) {
 
 // 닫힌 단면: 바닥 중심 → 바깥 바닥 → 바깥 벽 → 둥근 입술 → 안쪽 벽 → 안쪽 바닥 중심.
 // 이 순서로 돌면 (dy, -dx) 가 항상 표면 바깥(안쪽 벽은 빈 공간 쪽)을 향한다.
+// 아직 쌓지 않은 고리는 지금 입구 높이(top)에 겹쳐 두어 보이지 않게 한다(정점 수는 늘 같다).
 const PX = new Float32Array(PROFILE_LEN);
 const PY = new Float32Array(PROFILE_LEN);
-function fillProfile(radii) {
+function fillProfile(radii, built) {
+  const topH = topY(built);
   let n = 0;
   const put = (x, y) => {
     PX[n] = x;
@@ -224,29 +264,32 @@ function fillProfile(radii) {
   };
   put(0, 0);
   put(Math.max(radii[0] - 0.04, 0.05), 0);
-  for (let i = 1; i < RINGS; i++) put(radii[i], ringY(i));
-  const top = radii[RINGS - 1];
+  for (let i = 1; i < RINGS; i++) put(radii[i], Math.min(ringY(i), topH));
+  const top = radii[built - 1];
   for (let k = 1; k < LIP_STEPS; k++) {
     const a = (k / LIP_STEPS) * Math.PI;
-    put(top - WALL / 2 + (WALL / 2) * Math.cos(a), HEIGHT + (WALL / 2) * Math.sin(a));
+    put(top - WALL / 2 + (WALL / 2) * Math.cos(a), topH + (WALL / 2) * Math.sin(a));
   }
-  for (let i = RINGS - 1; i >= INNER_FROM; i--) put(radii[i] - WALL, ringY(i));
+  for (let i = RINGS - 1; i >= INNER_FROM; i--) put(radii[i] - WALL, Math.min(ringY(i), topH));
   put(Math.max(Math.min(radiusAt(radii, FLOOR), radii[INNER_FROM]) - WALL - 0.04, 0.02), FLOOR);
   put(0, FLOOR);
 }
 
-// 안쪽은 깊을수록 어둡게(빛이 덜 드는 효과를 미리 구워 둔다).
-function profileShade() {
-  const shade = new Float32Array(PROFILE_LEN);
-  const innerStart = 2 + (RINGS - 1) + (LIP_STEPS - 1);
-  for (let k = 0; k < PROFILE_LEN; k++) {
-    if (k < innerStart) shade[k] = 1;
-    else if (k < PROFILE_LEN - 2) {
-      const y = ringY(RINGS - 1 - (k - innerStart));
-      shade[k] = 0.3 + 0.42 * ((y - FLOOR) / (HEIGHT - FLOOR));
-    } else shade[k] = 0.28;
-  }
-  return shade;
+// 안쪽은 깊을수록 어둡게(빛이 덜 드는 효과를 미리 구워 둔다). 깊이는 지금 입구 높이 기준.
+const INNER_START = 2 + (RINGS - 1) + (LIP_STEPS - 1);
+function shadeAt(k, built) {
+  if (k < INNER_START) return 1;
+  if (k >= PROFILE_LEN - 2) return 0.28;
+  const topH = topY(built);
+  const y = Math.min(ringY(RINGS - 1 - (k - INNER_START)), topH);
+  return 0.3 + 0.42 * ((y - FLOOR) / (topH - FLOOR));
+}
+
+// 겹쳐 둔 점을 건너뛰고 앞뒤로 다른 점을 찾는다(법선이 0 이 되지 않게).
+function distinct(k, dir) {
+  let j = k + dir;
+  while (j > 0 && j < PROFILE_LEN - 1 && PX[j] === PX[k] && PY[j] === PY[k]) j += dir;
+  return THREE.MathUtils.clamp(j, 0, PROFILE_LEN - 1);
 }
 
 function createClayMaterial(holeUniforms, holeCount, patternMap) {
@@ -327,10 +370,8 @@ export class PotteryView {
     const body = new THREE.BufferGeometry();
     body.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
     body.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    const shade = profileShade();
-    const shadeAttr = new Float32Array(count);
-    for (let k = 0; k < PROFILE_LEN; k++) shadeAttr.fill(shade[k], k * (SEGMENTS + 1), (k + 1) * (SEGMENTS + 1));
-    body.setAttribute('shade', new THREE.BufferAttribute(shadeAttr, 1));
+    body.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+    this.shadeBuilt = 0; // 그늘을 마지막으로 계산한 쌓은 고리 수
     const index = [];
     for (let k = 0; k < PROFILE_LEN - 1; k++) {
       for (let j = 0; j < SEGMENTS; j++) {
@@ -390,13 +431,20 @@ export class PotteryView {
   }
 
   // patterns 를 주면 무늬 텍스처도 다시 그린다(변형 중 매 프레임에는 주지 않는다).
-  update(radii, holes, patterns) {
-    fillProfile(radii);
+  // built: 쌓은 고리 수(그 위는 아직 없는 부분)
+  update(radii, built, holes, patterns) {
+    fillProfile(radii, built);
     const pos = this.mesh.geometry.attributes.position;
     const nor = this.mesh.geometry.attributes.normal;
+    if (built !== this.shadeBuilt) {
+      const shade = this.mesh.geometry.attributes.shade;
+      for (let k = 0; k < PROFILE_LEN; k++) shade.array.fill(shadeAt(k, built), k * (SEGMENTS + 1), (k + 1) * (SEGMENTS + 1));
+      shade.needsUpdate = true;
+      this.shadeBuilt = built;
+    }
     for (let k = 0; k < PROFILE_LEN; k++) {
-      const prev = Math.max(k - 1, 0);
-      const next = Math.min(k + 1, PROFILE_LEN - 1);
+      const prev = distinct(k, -1);
+      const next = distinct(k, 1);
       const tx = PX[next] - PX[prev];
       const ty = PY[next] - PY[prev];
       const len = Math.hypot(tx, ty) || 1;
@@ -469,28 +517,64 @@ function ribbon(count, color, opacity) {
   return mesh;
 }
 
+const AREA_ALPHA = 0.85; // 가장 세게 바뀌는 곳의 불투명도
+const AREA_GAMMA = 0.6; // 1보다 작으면 약하게 바뀌는 곳도 희미하게 보인다(굳은 곳을 잡아도 표시가 남게)
+const AREA_COLOR = new THREE.Color(0xfff0c8); // 잡을 수 있는 곳
+const AREA_LOCKED_COLOR = new THREE.Color(0xec9a86); // 잡을 수 없는 곳(굳은 아래쪽): 옅은 붉은색
+
+function areaShell() {
+  const count = RINGS * (SEGMENTS + 1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage));
+  const index = [];
+  for (let i = 0; i < RINGS - 1; i++) {
+    for (let j = 0; j < SEGMENTS; j++) {
+      const a = i * (SEGMENTS + 1) + j;
+      const b = a + SEGMENTS + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  g.setIndex(index);
+  const mesh = new THREE.Mesh(
+    g,
+    new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+  );
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
 export class SurfaceMarks {
   constructor() {
     this.group = new THREE.Group();
-    this.band = ribbon(SEGMENTS + 1, 0xfff0c8, 0.9);
+    this.area = areaShell();
     this.holeFill = ribbon(EDGE_STEPS + 1, 0x2a1a10, 0.55);
     this.holeRing = ribbon(EDGE_STEPS + 1, 0xfff3d6, 0.95);
-    this.group.add(this.band, this.holeFill, this.holeRing);
+    this.group.add(this.area, this.holeFill, this.holeRing);
   }
 
-  showBand(radii, y) {
-    const pos = this.band.geometry.attributes.position;
-    for (let j = 0; j <= SEGMENTS; j++) {
-      for (const [n, yy] of [
-        [0, y - 0.018],
-        [1, y + 0.018],
-      ]) {
-        const r = radiusAt(radii, yy) + 0.008;
-        pos.setXYZ(2 * j + n, r * COS[j], yy, r * SIN[j]);
+  // 변형 영역: 바깥 벽을 덮는 얇은 껍질. 고리마다 변형 세기(deformWeights)만큼 진하게 칠한다.
+  // locked: 잡을 수 없는 곳이면 붉게 칠한다.
+  showArea(radii, weights, built, locked = false) {
+    const top = topY(built);
+    const pos = this.area.geometry.attributes.position;
+    const col = this.area.geometry.attributes.color;
+    const c = locked ? AREA_LOCKED_COLOR : AREA_COLOR;
+    for (let i = 0; i < RINGS; i++) {
+      const r = radii[i] + 0.008;
+      const y = Math.min(ringY(i), top);
+      const a = AREA_ALPHA * weights[i] ** AREA_GAMMA;
+      for (let j = 0; j <= SEGMENTS; j++) {
+        const v = i * (SEGMENTS + 1) + j;
+        pos.setXYZ(v, r * COS[j], y, r * SIN[j]);
+        col.setXYZW(v, c.r, c.g, c.b, a);
       }
     }
     pos.needsUpdate = true;
-    this.band.visible = true;
+    col.needsUpdate = true;
+    this.area.visible = true;
   }
 
   // inner: 안쪽 벽을 눌렀으면 미리보기를 안쪽 면 위에 그린다.
@@ -521,7 +605,7 @@ export class SurfaceMarks {
   }
 
   hide() {
-    this.band.visible = false;
+    this.area.visible = false;
     this.holeFill.visible = false;
     this.holeRing.visible = false;
   }

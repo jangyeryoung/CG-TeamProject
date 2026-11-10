@@ -39,6 +39,7 @@ const DEPENDS = {
   checks: ['goal'],
   live: ['goal'],
   radii: ['chart'],
+  built: ['chart', 'stack'],
   holes: ['chart'],
   guide: ['chart'],
   hint: ['hint'],
@@ -46,7 +47,7 @@ const DEPENDS = {
 
 const SIDE_W = 200; // 제작 화면 오른쪽 열(힌트·제출 버튼) 너비
 // 제작 화면에만 있는 패널(결과창·글 화면에서는 숨긴다)
-const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'submit'];
+const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'stack', 'submit'];
 const HEADER_H = 36; // 결과 패널 머리('레벨 n / 3 · 이름') 높이
 
 const PLANE = new THREE.PlaneGeometry(1, 1);
@@ -229,6 +230,19 @@ const ICONS = {
     ctx.lineTo(cx + size * .45, cy - size * .16);
     ctx.stroke();
   },
+  // 흙 띠 세 줄을 쌓고 위로 올리는 화살표
+  stack(ctx, cx, cy, size) {
+    for (const [dy, w] of [[.30, .36], [.12, .36], [-.06, .36]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + dy * size, w * size, .07 * size, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - .16 * size);
+    ctx.lineTo(cx, cy - .40 * size);
+    ctx.stroke();
+    arrowHead(ctx, cx, cy - .40 * size, -Math.PI / 2, size * .14);
+  },
   left(ctx, cx, cy, size) {
     arcArrow(ctx, cx, cy + size * 0.05, size * 0.32, -0.15 * Math.PI, -0.95 * Math.PI, size);
   },
@@ -280,6 +294,7 @@ export class CanvasUI {
       live: null, // 지금 모양으로 계산한 판정 { pass, results } — 힌트의 체크 표시
       hintOpen: false,
       radii: null,
+      built: RINGS, // 쌓은 고리 수
       guide: null,
       holes: [],
       hint: { title: '', text: '', sub: '' },
@@ -303,6 +318,7 @@ export class CanvasUI {
       hintBtn: P(1, (c, r) => this.drawButtons(c, r, 'hintBtn')),
       goal: P(2, (c, r) => this.drawHintPanel(c, r)),
       chart: P(3, (c, r) => this.drawChart(c, r)),
+      stack: P(1, (c, r) => this.drawButtons(c, r, 'stack')),
       submit: P(1, (c, r) => this.drawButtons(c, r, 'submit')),
       title: P(1, (c, r) => this.drawTitle(c, r)),
       hint: P(1, (c, r) => this.drawHint(c, r)),
@@ -524,9 +540,12 @@ export class CanvasUI {
     const { W, H, dpr } = this;
     const btn = { x: W - m - S(124), y: m, w: S(124), h: S(76) };
     const submit = { x: W - m - S(SIDE_W), y: H - m - S(72), w: S(SIDE_W), h: S(72) };
+    const stack = { ...submit, y: submit.y - S(72) - S(12) };
     this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'hint' });
+    this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
     this.addButton('submit', 'submit', submit, { label: '제출하기', icon: 'submit', primary: true });
     this.panels.hintBtn.place(btn, dpr);
+    this.panels.stack.place(stack, dpr);
     this.panels.submit.place(submit, dpr);
     if (!this.state.hintOpen) {
       this.panels.goal.place(null, dpr);
@@ -541,7 +560,7 @@ export class CanvasUI {
     const lines = this.state.checks.map((c) => wrapText(measureCtx, c.label, textW));
     const listH = lines.reduce((h, l) => h + l.length * S(27) + S(14), 0);
     const top = Math.max(btn.y + btn.h, hintBottom) + S(10);
-    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad + S(LEDGE), submit.y - S(10) - top) };
+    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad + S(LEDGE), stack.y - S(10) - top) };
     this.hintLayout = { pad, textW, lines, listY: pad + chartH + S(16) };
     this.panels.goal.place(r, dpr);
     this.panels.chart.place({ x: r.x + pad, y: r.y + pad, w: w - 2 * pad, h: chartH }, dpr);
@@ -612,6 +631,7 @@ export class CanvasUI {
   // ── 입력 ──────────────────────────────────────────────────────
   isEnabled(b) {
     if (b.id === 'undo') return this.state.canUndo;
+    if (b.id === 'stack') return this.state.built < RINGS; // 끝까지 쌓으면 누를 수 없다.
     if (b.id === 'result:next') return this.result.pass; // 실패하면 보이되 누를 수 없다.
     return true;
   }
@@ -630,7 +650,7 @@ export class CanvasUI {
   covers(x, y) {
     if (this.text || this.result) return true;
     if (this.buttonAt(x, y)) return true;
-    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'submit'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
+    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'stack', 'submit'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
   }
 
   pointerDown(x, y) {
@@ -736,7 +756,7 @@ export class CanvasUI {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.textAlign = 'center';
-    if (b.icon === 'submit' || b.icon === 'hint') {
+    if (b.icon === 'submit' || b.icon === 'hint' || b.icon === 'stack') {
       ICONS[b.icon](ctx, x + b.w * .23, y + b.h / 2, b.h * .57);
       setFont(ctx, (b.primary ? 27 : 23) * s, 'display');
       ctx.textBaseline = 'middle';
@@ -961,7 +981,7 @@ export class CanvasUI {
   // 목표 모양(점선)과 지금 모양(색)을 옆에서 본 단면으로 비교한다.
   drawChart(ctx, r) {
     const s = this.s;
-    const { radii, guide, holes, goal } = this.state;
+    const { radii, built, guide, holes, goal } = this.state;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s * .7);
     if (!radii || !guide) return;
 
@@ -982,13 +1002,13 @@ export class CanvasUI {
       ctx.fillText('구멍 자리', pad / 2 + 4 * s, Y(band.to * HEIGHT) + 3 * s);
     }
 
-    const outline = (arr) => {
+    const outline = (arr, n = RINGS) => {
       ctx.beginPath();
-      for (let i = 0; i < RINGS; i++) ctx.lineTo(cx + arr[i] * sc, Y(ringY(i)));
-      for (let i = RINGS - 1; i >= 0; i--) ctx.lineTo(cx - arr[i] * sc, Y(ringY(i)));
+      for (let i = 0; i < n; i++) ctx.lineTo(cx + arr[i] * sc, Y(ringY(i)));
+      for (let i = n - 1; i >= 0; i--) ctx.lineTo(cx - arr[i] * sc, Y(ringY(i)));
       ctx.closePath();
     };
-    outline(radii);
+    outline(radii, built); // 지금 모양은 쌓은 높이까지만
     ctx.fillStyle = 'rgba(192, 122, 80, 0.55)';
     ctx.fill();
     ctx.strokeStyle = COLOR.clay;
