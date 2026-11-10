@@ -35,7 +35,7 @@ const HINTS = {
   shape: { title: '모양 도구', text: '도자기 옆면을 잡고 바깥으로 당기면 넓어지고, 안쪽으로 밀면 좁아져요. 쌓기를 누르면 위로 흙을 더 쌓아요.' },
   hole: { title: '구멍 도구', text: '구멍 낼 곳을 누른 채 위치를 맞추고, 손을 떼면 구멍이 뚫려요.' },
   pattern: { title: '무늬 도구', text: '도자기 겉면을 손가락으로 그어 무늬를 새겨요. 도구 옆에서 무늬 모양을 고를 수 있어요.' },
-  smooth: { title: '다듬기 도구', text: '각지게 튀어나온 곳을 손가락으로 문지르면 매끈해져요. 다 다듬었으면 완성하기를 누르세요.' },
+  smooth: { title: '다듬기 도구', text: '각지게 튀어나온 곳을 손가락으로 문지르면 매끈해져요. ' },
   zoom: { title: '확대·축소 도구', text: '두 손가락을 벌리거나 오므려서 크게 또는 작게 볼 수 있어요. 도구 옆 막대로도 조절해요.' },
 };
 const ORBIT_HINT = '빈 곳을 끌거나 아래 화살표 버튼을 누르면 도자기를 돌려 볼 수 있어요.';
@@ -49,7 +49,7 @@ const MESSAGES = {
   range: '더 이상 넓히거나 좁힐 수 없어요.',
   holes: '구멍끼리 붙지 않도록 여기까지만 바꿀 수 있어요.',
   reset: '처음 모양으로 돌아왔어요. 되돌리기로 취소할 수 있어요.',
-  notBuilt: '토기를 끝까지 쌓아야 제출할 수 있어요. 쌓기를 눌러 주세요.',
+  notBuilt: '토기를 끝까지 쌓아야 다음 단계로 갈 수 있어요. 쌓기를 눌러 주세요.',
   hardened: '아래쪽은 이미 굳어서 잡을 수 없어요. 최근에 쌓은 위쪽을 잡아 주세요.',
 };
 const HISTORY_LIMIT = 50;
@@ -71,14 +71,14 @@ const state = {
   holes: [],
   patterns: [],
   tool: 'shape',
-  phase: 'make', // 'make': 빚기(쌓기·모양·구멍·무늬) → 'smooth': 제출 전 다듬기
+  phase: 'shape', // 제작 단계: 'shape'(모양·쌓기) → 'smooth'(다듬기) → 'decorate'(구멍·무늬, 레벨에 필요할 때만)
   holeSize: 'medium',
   patternKind: 'free',
   level: 0,
   checks: [],
 };
 const history = []; // 작업 단위 스냅샷 { radii, holes, patterns }
-let smoothStart = 0; // 다듬기를 시작할 때의 history 길이 — 다듬기 중에는 그 앞(빚기 작업)으로 되돌리지 않는다
+let phaseStart = 0; // 지금 단계를 시작할 때의 history 길이 — 앞 단계의 작업으로는 되돌리지 않는다(단계는 앞으로만 간다)
 
 const ui = new CanvasUI(handleAction);
 
@@ -98,7 +98,7 @@ function liveResult() {
 }
 
 function canUndo() {
-  return history.length > (state.phase === 'smooth' ? smoothStart : 0);
+  return history.length > phaseStart;
 }
 
 function changed() {
@@ -123,36 +123,58 @@ function startLevel(index) {
   state.holes = [];
   state.patterns = [];
   history.length = 0;
-  state.phase = 'make';
-  ui.update({ phase: 'make' });
   ui.hideResult();
   pottery.setFoot(level.foot ?? null);
   stage.setGround(level.foot?.height ?? 0);
   stage.setAutoRotate(false);
   ui.update({ goal: level, goalIndex: index, goalCount: LEVELS.length, checks: state.checks, guide: guideRadii(level), hintOpen: false });
   changed();
-  setTool('shape');
+  setPhase('shape');
   resize(); // 안내 글 높이까지 반영한 빈 영역으로 3D 화면을 맞춘다.
 }
 
-// 제출하면 결과창 전에 다듬기 단계로 넘어간다. 다듬기에서는 다듬기·확대 도구만 쓴다.
-function submit() {
-  if (state.built < RINGS) {
+// ── 제작 단계 ─────────────────────────────────────────────────
+// 모양+쌓기 → 다듬기 → 구멍·무늬 → 완성. 꾸미기 단계에는 레벨 조건에 있는 도구만 두고, 하나도 없으면 건너뛴다.
+function decorTools(level) {
+  const tools = [];
+  if (level.holes) tools.push('hole');
+  if (level.patterns && !level.patterns.none) tools.push('pattern');
+  return tools;
+}
+
+function phaseTools(phase) {
+  if (phase === 'decorate') return decorTools(LEVELS[state.level]);
+  return [phase]; // 'shape' | 'smooth' 은 같은 이름의 도구 하나
+}
+
+function phases() {
+  return ['shape', 'smooth', ...(decorTools(LEVELS[state.level]).length ? ['decorate'] : [])];
+}
+
+// 단계를 바꾸면 그 단계의 도구(+확대·축소)만 보이고, 되돌리기는 이 단계에서 한 작업까지만 된다.
+function setPhase(phase) {
+  const list = phases();
+  state.phase = phase;
+  phaseStart = history.length;
+  const tools = phaseTools(phase);
+  // 도구 목록과 고른 도구를 함께 넘겨 배치가 사라진 도구를 기준으로 계산되지 않게 한다.
+  ui.update({ phase, tools: [...tools, 'zoom'], tool: tools[0], lastPhase: phase === list.at(-1), canUndo: canUndo() });
+  setTool(tools[0]);
+}
+
+// 오른쪽 아래 버튼: 다음 단계로, 마지막 단계면 완성. 모양 단계는 끝까지 쌓아야 넘어간다.
+function nextPhase() {
+  if (state.phase === 'shape' && state.built < RINGS) {
     ui.toast(MESSAGES.notBuilt);
     return;
   }
-  setPhase('smooth');
+  const list = phases();
+  const i = list.indexOf(state.phase);
+  if (i === list.length - 1) finish();
+  else setPhase(list[i + 1]);
 }
 
-// 'make' ↔ 'smooth'. 다듬기에서 빚기로 돌아가도 되돌리기 기록은 그대로 이어진다.
-function setPhase(phase) {
-  state.phase = phase;
-  smoothStart = history.length;
-  ui.update({ phase, canUndo: canUndo() });
-  setTool(phase === 'smooth' ? 'smooth' : 'shape');
-}
-
-// 다듬기를 마치면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
+// 마지막 단계를 마치면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
 function finish() {
   const { pass, results } = liveResult();
   flow = step(flow, { type: 'submit', pass }, content);
@@ -165,7 +187,7 @@ function finish() {
 const content = { story: STORY, levels: LEVELS, ending: ENDING };
 let flow = { scene: 'title', level: 0, line: 0 };
 
-// 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 submit 이 띄운다.
+// 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 finish 가 띄운다.
 function go(event) {
   const prev = flow;
   flow = step(flow, event, content);
@@ -232,7 +254,7 @@ function handleAction(id, value) {
   } else if (id === 'undo' && canUndo()) {
     Object.assign(state, history.pop());
     changed();
-  } else if (id === 'reset' && state.phase === 'make') {
+  } else if (id === 'reset' && state.phase === 'shape') {
     pushHistory(snapshot());
     state.radii = createInitialRadii();
     state.built = BASE_RINGS;
@@ -240,15 +262,13 @@ function handleAction(id, value) {
     state.patterns = [];
     changed();
     ui.toast(MESSAGES.reset);
-  } else if (id === 'stack' && state.phase === 'make' && state.built < RINGS) {
+  } else if (id === 'stack' && state.phase === 'shape' && state.built < RINGS) {
     // 지금 입구 그대로 위로 한 층 올린다. 아래 층들은 그대로 두고 조작할 수 있는 부분만 늘어난다.
     pushHistory(snapshot());
     state.built = Math.min(state.built + STACK_RINGS, RINGS);
     changed();
   } else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
-  else if (id === 'submit') submit();
-  else if (id === 'finish') finish();
-  else if (id === 'back') setPhase('make');
+  else if (id === 'next') nextPhase();
   else if (id === 'rotate:left') stage.rotateStep(-1);
   else if (id === 'rotate:right') stage.rotateStep(1);
   else if (id === 'result:restart') go({ type: 'restart' });

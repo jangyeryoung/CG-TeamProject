@@ -44,6 +44,17 @@ const DEPENDS = {
   guide: ['chart'],
   hint: ['hint'],
   phase: ['toolbar', 'stack', 'submit'],
+  tools: ['toolbar'],
+  lastPhase: ['submit'],
+};
+
+// 도구 버튼의 이름과 아이콘. 어떤 도구가 보일지는 제작 단계가 정한다(state.tools).
+const TOOL_INFO = {
+  shape: ['모양', 'shape'],
+  smooth: ['다듬기', 'smooth'],
+  hole: ['구멍', 'hole'],
+  pattern: ['무늬', 'pattern'],
+  zoom: ['확대·축소', 'zoom'],
 };
 
 const SIDE_W = 200; // 제작 화면 오른쪽 열(힌트·제출 버튼) 너비
@@ -256,6 +267,14 @@ const ICONS = {
     ctx.stroke();
     arrowHead(ctx, cx, cy - .40 * size, -Math.PI / 2, size * .14);
   },
+  // 다음 단계: 오른쪽 화살표
+  next(ctx, cx, cy, size) {
+    ctx.beginPath();
+    ctx.moveTo(cx - .34 * size, cy);
+    ctx.lineTo(cx + .2 * size, cy);
+    ctx.stroke();
+    arrowHead(ctx, cx + .26 * size, cy, 0, size * .2);
+  },
   left(ctx, cx, cy, size) {
     arcArrow(ctx, cx, cy + size * 0.05, size * 0.32, -0.15 * Math.PI, -0.95 * Math.PI, size);
   },
@@ -296,7 +315,9 @@ export class CanvasUI {
     this.camera = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
     this.state = {
       tool: 'shape',
-      phase: 'make', // 'make' 빚기 | 'smooth' 제출 전 다듬기
+      phase: 'shape', // 제작 단계 'shape' | 'smooth' | 'decorate'
+      tools: ['shape', 'zoom'], // 지금 단계에서 보이는 도구
+      lastPhase: false, // 마지막 단계면 오른쪽 아래 버튼이 '완성하기'
       holeSize: 'medium',
       patternKind: 'free',
       zoom: 1,
@@ -349,7 +370,7 @@ export class CanvasUI {
     Object.assign(this.state, patch);
     for (const key of Object.keys(patch)) for (const p of DEPENDS[key] ?? []) this.panels[p].dirty = true;
     // 도구(옵션 패널), 목표·조건(힌트 드롭다운 높이), 힌트 펼침은 배치를 바꾼다.
-    if (this.W && ['tool', 'phase', 'goal', 'checks', 'hint', 'hintOpen'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
+    if (this.W && ['tool', 'phase', 'tools', 'lastPhase', 'goal', 'checks', 'hint', 'hintOpen'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
   }
 
   toast(text) {
@@ -505,20 +526,18 @@ export class CanvasUI {
     const w = r.w - 2 * pad;
     let y = r.y + pad + S(20);
     this.toolY = {};
-    const smoothing = this.state.phase === 'smooth';
-    const tools = smoothing
-      ? [['tool:smooth', '다듬기', 'smooth']]
-      : [['tool:shape', '모양', 'shape'], ['tool:hole', '구멍', 'hole'], ['tool:pattern', '무늬', 'pattern']];
-    for (const [id, label, icon] of [...tools, ['tool:zoom', '확대·축소', 'zoom']]) {
-      this.addButton(id, 'toolbar', { x, y, w, h: S(96) }, { label, icon });
-      this.toolY[id] = y;
+    for (const tool of this.state.tools) {
+      const [label, icon] = TOOL_INFO[tool];
+      this.addButton(`tool:${tool}`, 'toolbar', { x, y, w, h: S(96) }, { label, icon });
+      this.toolY[`tool:${tool}`] = y;
       y += S(96) + S(12);
     }
     const bh = S(76);
     const by = r.y + r.h - pad - S(18) - bh;
-    // 다듬기 중에는 '처음부터'(빚은 것을 모두 버림)를 숨기고 되돌리기만 둔다.
-    if (!smoothing) this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
-    this.addButton('undo', 'toolbar', { x, y: smoothing ? by : by - bh - S(12), w, h: bh }, { label: '되돌리기', icon: 'undo' });
+    // '처음부터'(빚은 것을 모두 버림)는 모양 단계에만 둔다. 다른 단계에서는 되돌리기만.
+    const shaping = this.state.phase === 'shape';
+    if (shaping) this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
+    this.addButton('undo', 'toolbar', { x, y: shaping ? by - bh - S(12) : by, w, h: bh }, { label: '되돌리기', icon: 'undo' });
   }
 
   // 선택한 도구 오른쪽에 붙는 옵션 패널(하위 탭). 옵션이 없는 도구는 null.
@@ -556,16 +575,13 @@ export class CanvasUI {
     const submit = { x: W - m - S(SIDE_W), y: H - m - S(72), w: S(SIDE_W), h: S(72) };
     const stack = { ...submit, y: submit.y - S(72) - S(12) };
     this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'hint' });
-    // 다듬기 중: 쌓기 자리에 빚기로 돌아가는 버튼, 제출 자리에 결과로 넘어가는 버튼
-    if (this.state.phase === 'smooth') {
-      this.addButton('back', 'stack', stack, { label: '모양 고치기', icon: 'shape' });
-      this.addButton('finish', 'submit', submit, { label: '완성하기', icon: 'submit', primary: true });
-    } else {
-      this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
-      this.addButton('submit', 'submit', submit, { label: '제출하기', icon: 'submit', primary: true });
-    }
+    // 쌓기는 모양 단계에만. 아래 버튼은 다음 단계로 넘어가고, 마지막 단계에서는 완성한다(앞으로만 간다).
+    const shaping = this.state.phase === 'shape';
+    if (shaping) this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
+    const label = this.state.lastPhase ? '완성하기' : '다음 단계';
+    this.addButton('next', 'submit', submit, { label, icon: this.state.lastPhase ? 'submit' : 'next', primary: true });
     this.panels.hintBtn.place(btn, dpr);
-    this.panels.stack.place(stack, dpr);
+    this.panels.stack.place(shaping ? stack : null, dpr);
     this.panels.submit.place(submit, dpr);
     if (!this.state.hintOpen) {
       this.panels.goal.place(null, dpr);
