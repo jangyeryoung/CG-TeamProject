@@ -177,3 +177,53 @@ test('굽다리 단면: 윗단은 y=0, 바닥은 y=-height, 닫힌 고리', () =
   assert.deepEqual(pts[0], pts[pts.length - 1]);
   assert.ok(pts.every(([r, y]) => r > 0 && y <= 0 && y >= -0.45));
 });
+
+test('쌓기: 쌓지 않은 고리는 변형되지 않고 입구 반지름을 따른다', () => {
+  const base = P.createInitialRadii();
+  const out = new Float32Array(P.RINGS);
+  const built = P.BASE_RINGS;
+  P.deformProfile(base, [], P.topY(built), 0.2, out, built, P.softness(built));
+  assert.ok(out[built - 1] - base[built - 1] > 0.1);
+  for (let i = built; i < P.RINGS; i++) assert.equal(out[i], out[built - 1]);
+});
+
+test('쌓기: 최근 층은 크게, 아래 층일수록 훨씬 적게 변형된다', () => {
+  const base = P.createInitialRadii();
+  const built = P.BASE_RINGS + P.STACK_RINGS * 2;
+  const soft = P.softness(built);
+  const moved = (ring) => {
+    const out = new Float32Array(P.RINGS);
+    P.deformProfile(base, [], P.ringY(ring), 0.2, out, built, soft);
+    return out[ring] - base[ring];
+  };
+  const from = P.freshLayerStart(built);
+  const fresh = moved(built - 4);
+  const oneDown = moved(from - P.STACK_RINGS / 2);
+  const twoDown = moved(from - P.STACK_RINGS * 1.5);
+  assert.ok(fresh > 0.18, `fresh ${fresh}`);
+  assert.ok(oneDown < fresh * 0.85, `oneDown ${oneDown}`);
+  assert.ok(twoDown < oneDown * 0.7, `twoDown ${twoDown}`);
+});
+
+test('굳기: 최근 층 안은 1, 한 층 아래는 0.5 배', () => {
+  const built = P.BASE_RINGS + P.STACK_RINGS * 2;
+  const soft = P.softness(built);
+  const from = P.freshLayerStart(built);
+  for (let i = from; i < built; i++) assert.equal(soft[i], 1);
+  assert.ok(Math.abs(soft[from - P.STACK_RINGS] - 0.5) < 1e-6);
+  for (let i = 1; i < built; i++) assert.ok(soft[i] >= soft[i - 1]);
+});
+
+test('쌓기: 지금 입구보다 위에는 구멍을 뚫을 수 없다', () => {
+  const r = P.createInitialRadii();
+  const built = P.BASE_RINGS;
+  assert.equal(P.checkNewHole(r, [], hole(P.topY(built) + 0.2, 0), built), 'edge');
+  assert.equal(P.checkNewHole(r, [], hole(P.topY(built) / 2 + 0.05, 0), built), null);
+});
+
+test('잡기: 최근 두 층 안에서만 잡을 수 있다', () => {
+  assert.equal(P.grabMinY(P.BASE_RINGS), 0); // 처음 부분만 있을 때
+  assert.equal(P.grabMinY(P.BASE_RINGS + P.STACK_RINGS), 0); // 처음 부분 + 한 층
+  assert.equal(P.grabMinY(P.BASE_RINGS + P.STACK_RINGS * 2), P.ringY(P.BASE_RINGS));
+  assert.equal(P.grabMinY(P.RINGS), P.ringY(P.RINGS - 2 * P.STACK_RINGS));
+});
