@@ -23,6 +23,8 @@ import {
   SMOOTH_SIGMA,
   HOLE_SIZES,
   MAX_HOLES,
+  HEIGHT,
+  holeSlots,
 } from './pottery.js';
 import { PatternTexture, appendPoint, splitStroke } from './patterns.js';
 import { LEVELS, STORY, ENDING } from './goals.js';
@@ -104,10 +106,24 @@ function canUndo() {
 function changed() {
   pottery.update(state.radii, state.built, state.holes, state.patterns);
   ui.update({ radii: state.radii, built: state.built, holes: state.holes, canUndo: canUndo(), live: liveResult() });
+  updateSlots();
+}
+
+// 구멍 도구를 쓰는 동안 레벨의 구멍 높이(band 가운데)에 뚫어야 할 자리를 희미하게 보여 준다.
+// 자리 크기는 고른 구멍 크기를 따른다.
+function updateSlots() {
+  const band = LEVELS[state.level].holes?.band;
+  if (state.tool !== 'hole' || !band) {
+    marks.hideSlots();
+    return;
+  }
+  const y = ((band.from + band.to) / 2) * HEIGHT;
+  marks.showSlots(state.radii, holeSlots(state.radii, y, HOLE_SIZES[state.holeSize].rho), state.holes);
 }
 
 function setTool(tool) {
   state.tool = tool;
+  updateSlots();
   marks.hide();
   stage.setMode(tool);
   ui.update({ tool, hint: { ...HINTS[tool], sub: ORBIT_HINT } });
@@ -248,6 +264,7 @@ function handleAction(id, value) {
   else if (id.startsWith('size:')) {
     state.holeSize = id.slice(5);
     ui.update({ holeSize: state.holeSize });
+    updateSlots();
   } else if (id.startsWith('pattern:')) {
     state.patternKind = id.slice(8);
     ui.update({ patternKind: state.patternKind });

@@ -11,7 +11,7 @@ export const WALL = 0.08; // 벽 두께
 export const FLOOR = 0.12; // 바닥 두께
 export const R_MIN = 0.22; // 바깥 반지름 최소(안쪽 공간이 막히지 않게)
 export const R_MAX = 1.4;
-export const MAX_HOLES = 12;
+export const MAX_HOLES = 16;
 // 쌓아 올리기: 처음에는 아래 BASE_RINGS 개만 주고, 쌓기 한 번에 STACK_RINGS 개씩 위로 올린다(8 + 8×7 = 64, 모두 8조각).
 export const BASE_RINGS = 8;
 export const STACK_RINGS = 8;
@@ -37,6 +37,7 @@ const HOLE_TAPER = 0.4; // 구멍 간격 제한이 구역 밖에서 서서히 �
 const HOLE_Y_MIN = FLOOR + 0.07; // 구멍 아래 끝이 내려갈 수 있는 높이
 const HOLE_TOP_GAP = 0.05; // 구멍 위 끝과 지금 입구 사이 최소 간격
 const EDGE_STEPS = 32; // 구멍 경계 분할 수
+const SLOT_GAP = 0.25; // 구멍 자리 표시 사이 최소 간격(표면 거리)
 const GROOVE_DEPTH = 0.004; // 무늬 홈의 겉보기 깊이(법선을 기울이는 정도)
 const INNER_FROM = Math.ceil(((FLOOR + 0.05) / HEIGHT) * (RINGS - 1)); // 안쪽 벽이 시작되는 고리
 const PROFILE_LEN = 2 + (RINGS - 1) + (LIP_STEPS - 1) + (RINGS - INNER_FROM) + 2;
@@ -254,6 +255,13 @@ export function checkNewHole(radii, holes, hole, built = RINGS) {
   if (hole.y - hole.rho < HOLE_Y_MIN || hole.y + hole.rho > topY(built) - HOLE_TOP_GAP) return 'edge';
   if (holes.some((h) => holesOverlap(radii, h, hole))) return 'overlap';
   return null;
+}
+
+// 뚫어야 할 구멍 자리: 높이 y 의 둘레를 같은 간격으로 나눈 자리(간격 SLOT_GAP 이상, 최대 MAX_HOLES 개).
+// 자리끼리 충분히 떨어져 있어 모두 뚫어도 겹치지 않는다.
+export function holeSlots(radii, y, rho) {
+  const n = Math.min(MAX_HOLES, Math.floor((2 * Math.PI * radiusAt(radii, y)) / (2 * rho + SLOT_GAP)));
+  return Array.from({ length: n }, (_, k) => ({ y, theta: wrapAngle((k / n) * Math.PI * 2), rho }));
 }
 
 // 레이캐스트로 맞힌 점이 옆벽(바깥 또는 안쪽)이면 표면 좌표와 면을 돌려준다.
@@ -571,13 +579,51 @@ function areaShell() {
   return mesh;
 }
 
+// 표면 위 원판(fill: 중심~경계)과 테두리(ring)를 구멍 자리에 맞춰 놓는다. inner 면 안쪽 벽 위.
+function placeDisc(radii, hole, fillMesh, ringMesh, inner) {
+  const R = radiusAt(radii, hole.y);
+  const fill = fillMesh.geometry.attributes.position;
+  const ring = ringMesh.geometry.attributes.position;
+  const at = (attr, v, rho, p) => {
+    const y = hole.y + rho * Math.sin(p);
+    const th = hole.theta + (rho * Math.cos(p)) / R;
+    const r = radiusAt(radii, y) + (inner ? -WALL - 0.006 : 0.006);
+    attr.setXYZ(v, r * Math.cos(th), y, r * Math.sin(th));
+  };
+  for (let k = 0; k <= EDGE_STEPS; k++) {
+    const p = (k / EDGE_STEPS) * Math.PI * 2;
+    at(fill, 2 * k, 0, p);
+    at(fill, 2 * k + 1, hole.rho, p);
+    at(ring, 2 * k, hole.rho, p);
+    at(ring, 2 * k + 1, hole.rho + 0.014, p);
+  }
+  fill.needsUpdate = true;
+  ring.needsUpdate = true;
+}
+
 export class SurfaceMarks {
   constructor() {
     this.group = new THREE.Group();
     this.area = areaShell();
     this.holeFill = ribbon(EDGE_STEPS + 1, 0x2a1a10, 0.55);
     this.holeRing = ribbon(EDGE_STEPS + 1, 0xfff3d6, 0.95);
-    this.group.add(this.area, this.holeFill, this.holeRing);
+    // 구멍 자리 표시(희미한 원). 미리보기·변형 표시와 따로 켜고 끈다.
+    this.slots = Array.from({ length: MAX_HOLES }, () => [ribbon(EDGE_STEPS + 1, 0x3a2214, 0.2), ribbon(EDGE_STEPS + 1, 0xfff3d6, 0.35)]);
+    this.group.add(...this.slots.flat(), this.area, this.holeFill, this.holeRing);
+  }
+
+  // 구멍 자리마다 희미한 원을 그린다. 이미 구멍이 있는 자리는 표시하지 않는다.
+  showSlots(radii, slots, holes) {
+    this.slots.forEach(([fill, ring], i) => {
+      const slot = slots[i];
+      const taken = slot && holes.some((h) => holeDistance(h, radiusAt(radii, h.y), slot.y, slot.theta) < h.rho + slot.rho);
+      fill.visible = ring.visible = Boolean(slot) && !taken;
+      if (fill.visible) placeDisc(radii, slot, fill, ring, false);
+    });
+  }
+
+  hideSlots() {
+    for (const [fill, ring] of this.slots) fill.visible = ring.visible = false;
   }
 
   // 변형 영역: 바깥 벽을 덮는 얇은 껍질. 고리마다 변형 세기(deformWeights)만큼 진하게 칠한다.
@@ -604,24 +650,7 @@ export class SurfaceMarks {
 
   // inner: 안쪽 벽을 눌렀으면 미리보기를 안쪽 면 위에 그린다.
   showHole(radii, hole, ok, inner) {
-    const R = radiusAt(radii, hole.y);
-    const fill = this.holeFill.geometry.attributes.position;
-    const ring = this.holeRing.geometry.attributes.position;
-    const at = (attr, v, rho, p) => {
-      const y = hole.y + rho * Math.sin(p);
-      const th = hole.theta + (rho * Math.cos(p)) / R;
-      const r = radiusAt(radii, y) + (inner ? -WALL - 0.006 : 0.006);
-      attr.setXYZ(v, r * Math.cos(th), y, r * Math.sin(th));
-    };
-    for (let k = 0; k <= EDGE_STEPS; k++) {
-      const p = (k / EDGE_STEPS) * Math.PI * 2;
-      at(fill, 2 * k, 0, p);
-      at(fill, 2 * k + 1, hole.rho, p);
-      at(ring, 2 * k, hole.rho, p);
-      at(ring, 2 * k + 1, hole.rho + 0.014, p);
-    }
-    fill.needsUpdate = true;
-    ring.needsUpdate = true;
+    placeDisc(radii, hole, this.holeFill, this.holeRing, inner);
     this.holeRing.material.color.set(ok ? 0xfff3d6 : 0xe0483a);
     this.holeFill.material.color.set(ok ? 0x2a1a10 : 0xc0392b);
     this.holeFill.material.opacity = ok ? 0.55 : 0.3;

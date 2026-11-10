@@ -261,3 +261,17 @@ test('다듬기: 모양 도구보다 좁은 범위', () => {
   const count = (w) => w.filter((v) => v > 0.1).length;
   assert.ok(count(near) < count(wide));
 });
+
+test('구멍 자리: 같은 간격으로 놓이고, 모두 뚫어도 겹치지 않는다', () => {
+  const r = P.createInitialRadii().fill(1.2);
+  const rho = P.HOLE_SIZES.medium.rho;
+  const slots = P.holeSlots(r, 1.7, rho);
+  assert.ok(slots.length >= 5 && slots.length <= P.MAX_HOLES, `${slots.length}`);
+  const step = (2 * Math.PI) / slots.length;
+  slots.forEach((s, k) => assert.ok(Math.abs(P.wrapAngle(s.theta - k * step)) < 1e-9));
+  const holes = [];
+  for (const s of slots) {
+    assert.equal(P.checkNewHole(r, holes, { ...s, size: 'medium' }), null);
+    holes.push(s);
+  }
+});
