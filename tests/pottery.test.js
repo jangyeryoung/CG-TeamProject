@@ -169,15 +169,6 @@ test('isNearEdge 경계: 안쪽·바깥쪽 끝, 입구 윗단', () => {
   assert.equal(P.isNearEdge(r, P.HEIGHT + 0.5, 0.5, 0.125, 0.25), false); // 한참 위
 });
 
-test('굽다리 단면: 윗단은 y=0, 바닥은 y=-height, 닫힌 고리', () => {
-  const foot = { height: 0.45, topRadius: 0.32, bottomRadius: 0.62 };
-  const pts = P.footProfile(foot);
-  assert.deepEqual(pts[2], [0.32, 0]);
-  assert.deepEqual(pts[1], [0.62, -0.45]);
-  assert.deepEqual(pts[0], pts[pts.length - 1]);
-  assert.ok(pts.every(([r, y]) => r > 0 && y <= 0 && y >= -0.45));
-});
-
 test('쌓기: 쌓지 않은 고리는 변형되지 않고 입구 반지름을 따른다', () => {
   const base = P.createInitialRadii();
   const out = new Float32Array(P.RINGS);

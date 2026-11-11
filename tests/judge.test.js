@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as P from '../src/pottery.js';
 import * as J from '../src/judge.js';
 import { LEVELS } from '../src/goals.js';
+import { squeeze } from '../src/parts.js';
 
 // 예시 무늬 한 획(무늬 조건이 없는 레벨은 무늬가 있어도 통과해야 한다)
 const STROKE = { kind: 'free', points: [{ y: 1, theta: 0 }, { y: 1.1, theta: 0.2 }] };
@@ -24,7 +25,29 @@ function solveHoles(goal, radii) {
   return holes;
 }
 
-for (const goal of LEVELS) {
+// 처음 원통에서 목표(guide)와 가장 많이 다른 고리를 잡아 당기거나 미는 일을 되풀이한다(아이의 브러시 조작 흉내).
+// rings: 쌓은 고리 수(부분은 그 높이까지만)
+function brushTo(guide, rings = P.RINGS) {
+  let r = P.createInitialRadii();
+  const out = new Float32Array(P.RINGS);
+  for (let ops = 0; ops < 40; ops++) {
+    let worst = 0;
+    let wi = 0;
+    for (let i = 1; i < rings; i++) {
+      if (Math.abs(guide[i] - r[i]) > Math.abs(worst)) {
+        worst = guide[i] - r[i];
+        wi = i;
+      }
+    }
+    if (Math.abs(worst) < 0.02) break;
+    P.deformProfile(r, [], P.ringY(wi), worst * 0.8, out, rings);
+    r = out.slice();
+  }
+  return r;
+}
+
+// 부분(받침 기둥 + 접시)이 있는 레벨은 아래에서 따로 시험한다.
+for (const goal of LEVELS.filter((g) => !g.parts)) {
   const solution = (r) => [r, solveHoles(goal, r), goal.patterns?.none ? [] : [STROKE]];
 
   test(`${goal.id}: 레벨 이름·설명과 조건 줄(모양·구멍·무늬마다 한 줄, 요약 문장)`, () => {
@@ -78,23 +101,47 @@ for (const goal of LEVELS) {
   }
 
   test(`${goal.id}: 브러시 조작만으로 목표 모양에 도달 가능(탐욕 시뮬레이션)`, () => {
-    const guide = J.guideRadii(goal);
-    let r = P.createInitialRadii();
-    const out = new Float32Array(P.RINGS);
-    for (let ops = 0; ops < 40; ops++) {
-      let worst = 0;
-      let wi = 0;
-      for (let i = 1; i < P.RINGS; i++) {
-        if (Math.abs(guide[i] - r[i]) > Math.abs(worst)) {
-          worst = guide[i] - r[i];
-          wi = i;
-        }
-      }
-      if (Math.abs(worst) < 0.02) break;
-      P.deformProfile(r, [], P.ringY(wi), worst * 0.8, out);
-      r = out.slice();
-    }
+    const r = brushTo(J.guideRadii(goal));
     const res = J.judge(J.buildChecks(goal), ...solution(r));
+    assert.ok(res.pass, JSON.stringify(res.results.map((x) => x.hint)));
+  });
+}
+
+for (const goal of LEVELS.filter((g) => g.parts)) {
+  // 부분마다 목표 모양(부분 높이에 맞춘 guide)
+  const targets = () => goal.parts.map((p) => ({ radii: squeeze(J.guideRadii(p), p.rings), rings: p.rings }));
+  const run = (parts) => J.judge(J.buildChecks(goal), parts.at(-1).radii, [], [], parts);
+
+  test(`${goal.id}: 부분마다 이름·설명·쌓을 높이와 조건 한 줄`, () => {
+    assert.ok(goal.name && goal.description && goal.intro.length > 0);
+    const checks = J.buildChecks(goal);
+    assert.deepEqual(checks.map((c) => c.label), goal.parts.map((p) => p.shapeText));
+    assert.deepEqual(checks.map((c) => c.part), goal.parts.map((_, i) => i));
+    for (const p of goal.parts) {
+      assert.ok(p.name && p.description);
+      assert.ok(p.rings <= P.RINGS && (p.rings - P.BASE_RINGS) % P.STACK_RINGS === 0, `${p.name}: 쌓기로 닿을 수 있는 높이`);
+      assert.ok(J.guideRadii(p).every((v) => v >= P.R_MIN && v <= P.R_MAX));
+    }
+  });
+
+  test(`${goal.id}: 부분마다 목표 모양이면 통과, 처음 원통이면 실패`, () => {
+    assert.ok(run(targets()).pass);
+    const init = goal.parts.map((p) => ({ radii: P.createInitialRadii(), rings: p.rings }));
+    assert.equal(run(init).pass, false);
+  });
+
+  test(`${goal.id}: 한 부분만 틀리면 그 부분 줄만 실패하고 그 부분 이름으로 안내`, () => {
+    const parts = targets();
+    parts[1] = { ...parts[1], radii: P.createInitialRadii() };
+    const { results } = run(parts);
+    assert.equal(results[0].ok, true);
+    assert.equal(results[1].ok, false);
+    assert.match(results[1].hint, /접시/);
+  });
+
+  test(`${goal.id}: 부분마다 브러시 조작만으로 목표 모양에 도달 가능(탐욕 시뮬레이션)`, () => {
+    const made = targets().map(({ radii: guide, rings }) => ({ radii: brushTo(guide, rings), rings }));
+    const res = run(made);
     assert.ok(res.pass, JSON.stringify(res.results.map((x) => x.hint)));
   });
 }

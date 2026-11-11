@@ -1,4 +1,5 @@
 import { HEIGHT, RINGS, HOLE_SIZES } from './pottery.js';
+import { stretch } from './parts.js';
 import { TOLERANCE_SCALE } from './goals.js';
 
 // 목표(goals.js)를 조건 목록으로 바꾸고, 도자기 상태(radii, holes, patterns)를 판정한다.
@@ -119,7 +120,8 @@ function shapeTest(rule, guide, gm) {
       for (let i = 0; i < RINGS; i++) sq += (radii[i] - guide[i]) ** 2;
       if (Math.sqrt(sq / RINGS) / HEIGHT <= tol) return PASS;
       let worst = null;
-      for (const [name, from, to] of OUTLINE_REGIONS) {
+      for (const [k, [region, from, to]] of OUTLINE_REGIONS.entries()) {
+        const name = rule.regions?.[k] ?? region;
         let sum = 0;
         let n = 0;
         for (let i = 0; i < RINGS; i++) {
@@ -187,7 +189,9 @@ function holeTests(spec) {
 
 // 조건 목록: 모양·구멍·무늬마다 한 줄. 줄 이름(label)은 레벨 데이터의 요약 문장이고,
 // 판정(test)은 그 줄에 속한 세부 조건을 모두 본다.
+// 부분이 있는 레벨은 부분마다 조건을 만들고, 줄마다 어느 부분인지(part) 적어 둔다.
 export function buildChecks(goal) {
+  if (goal.parts) return goal.parts.flatMap((part, i) => buildChecks(part).map((c) => ({ ...c, part: i })));
   const guide = guideRadii(goal);
   const gm = measure(guide);
   const checks = [];
@@ -209,8 +213,13 @@ export function buildChecks(goal) {
   return checks;
 }
 
-export function judge(checks, radii, holes, patterns = []) {
+// parts: 부분이 있는 레벨이면 부분마다 { radii, rings }. 부분의 조건은 그 부분의 모양으로 판정한다.
+export function judge(checks, radii, holes, patterns = [], parts = []) {
   const ctx = { radii, holes, patterns, m: measure(radii) };
-  const results = checks.map((c) => c.test(ctx));
+  const partCtx = parts.map((p) => {
+    const r = stretch(p.radii, p.rings);
+    return { radii: r, holes: [], patterns: [], m: measure(r) };
+  });
+  const results = checks.map((c) => c.test(c.part == null ? ctx : partCtx[c.part]));
   return { pass: results.every((r) => r.ok !== false), results };
 }

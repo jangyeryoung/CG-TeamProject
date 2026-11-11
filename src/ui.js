@@ -32,6 +32,7 @@ const HINT_ART = 80; // 동작 삽화 너비
 const DEPENDS = {
   tool: ['toolbar', 'options'],
   holeSize: ['options'],
+  part: ['parts'],
   patternKind: ['options'],
   zoom: ['options'],
   canUndo: ['toolbar'],
@@ -40,6 +41,7 @@ const DEPENDS = {
   live: ['goal'],
   radii: ['chart'],
   built: ['chart', 'stack'],
+  maxBuilt: ['chart', 'stack'],
   holes: ['chart'],
   guide: ['chart'],
   hint: ['hint'],
@@ -52,6 +54,7 @@ const DEPENDS = {
 const TOOL_INFO = {
   shape: ['모양', 'shape'],
   smooth: ['다듬기', 'smooth'],
+  join: ['붙이기', 'join'],
   hole: ['구멍', 'hole'],
   pattern: ['무늬', 'pattern'],
   zoom: ['확대·축소', 'zoom'],
@@ -59,7 +62,7 @@ const TOOL_INFO = {
 
 const SIDE_W = 200; // 제작 화면 오른쪽 열(힌트·제출 버튼) 너비
 // 제작 화면에만 있는 패널(결과창·글 화면에서는 숨긴다)
-const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'stack', 'submit'];
+const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'stack', 'submit', 'parts'];
 const HEADER_H = 36; // 결과 패널 머리('레벨 n / 3 · 이름') 높이
 
 const PLANE = new THREE.PlaneGeometry(1, 1);
@@ -267,6 +270,29 @@ const ICONS = {
     ctx.stroke();
     arrowHead(ctx, cx, cy - .40 * size, -Math.PI / 2, size * .14);
   },
+  // 붙이기: 위의 접시를 아래 기둥 쪽으로 내리는 화살표
+  join(ctx, cx, cy, size) {
+    ctx.beginPath();
+    ctx.moveTo(cx - .4 * size, cy - .3 * size);
+    ctx.lineTo(cx + .4 * size, cy - .3 * size);
+    ctx.lineTo(cx + .12 * size, cy - .12 * size);
+    ctx.lineTo(cx - .12 * size, cy - .12 * size);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - .1 * size, cy + .1 * size);
+    ctx.lineTo(cx - .1 * size, cy + .26 * size);
+    ctx.lineTo(cx - .26 * size, cy + .4 * size);
+    ctx.lineTo(cx + .26 * size, cy + .4 * size);
+    ctx.lineTo(cx + .1 * size, cy + .26 * size);
+    ctx.lineTo(cx + .1 * size, cy + .1 * size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + .42 * size, cy - .2 * size);
+    ctx.lineTo(cx + .42 * size, cy + .14 * size);
+    ctx.stroke();
+    arrowHead(ctx, cx + .42 * size, cy + .2 * size, Math.PI / 2, size * .12);
+  },
   // 다음 단계: 오른쪽 화살표
   next(ctx, cx, cy, size) {
     ctx.beginPath();
@@ -315,11 +341,13 @@ export class CanvasUI {
     this.camera = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
     this.state = {
       tool: 'shape',
-      phase: 'shape', // 제작 단계 'shape' | 'smooth' | 'decorate'
+      phase: 'shape', // 제작 단계 'shape' | 'smooth' | 'decorate' | 'join'
       tools: ['shape', 'zoom'], // 지금 단계에서 보이는 도구
       lastPhase: false, // 마지막 단계면 오른쪽 아래 버튼이 '완성하기'
       holeSize: 'medium',
       patternKind: 'free',
+      part: 0, // 레벨 3 모양 단계에서 빚는 부분
+      partNames: null, // 부분 이름들(부분이 있는 레벨만). 모양 단계에 위쪽 가운데 부분 고르기 버튼이 생긴다.
       zoom: 1,
       canUndo: false,
       goal: null,
@@ -330,6 +358,7 @@ export class CanvasUI {
       hintOpen: false,
       radii: null,
       built: RINGS, // 쌓은 고리 수
+      maxBuilt: RINGS, // 쌓을 수 있는 고리 수(레벨 3 의 부분은 더 적다)
       guide: null,
       holes: [],
       hint: { title: '', text: '', sub: '' },
@@ -349,6 +378,7 @@ export class CanvasUI {
     const P = (order, fn) => new Panel(this.scene, order, fn);
     this.panels = {
       toolbar: P(1, (c, r) => this.drawToolbar(c, r)),
+      parts: P(1, (c, r) => this.drawParts(c, r)),
       options: P(1, (c, r) => this.drawOptions(c, r)),
       hintBtn: P(1, (c, r) => this.drawButtons(c, r, 'hintBtn')),
       goal: P(2, (c, r) => this.drawHintPanel(c, r)),
@@ -370,7 +400,7 @@ export class CanvasUI {
     Object.assign(this.state, patch);
     for (const key of Object.keys(patch)) for (const p of DEPENDS[key] ?? []) this.panels[p].dirty = true;
     // 도구(옵션 패널), 목표·조건(힌트 드롭다운 높이), 힌트 펼침은 배치를 바꾼다.
-    if (this.W && ['tool', 'phase', 'tools', 'lastPhase', 'goal', 'checks', 'hint', 'hintOpen'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
+    if (this.W && ['tool', 'phase', 'tools', 'lastPhase', 'goal', 'checks', 'hint', 'hintOpen', 'partNames'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
   }
 
   toast(text) {
@@ -501,7 +531,22 @@ export class CanvasUI {
     this.addButton('rotate:right', 'nav', { x: nav.x + nb + gap, y: nav.y, w: nb, h: nb }, { icon: 'right' });
     this.toastAnchor = { cx: area.x + area.w / 2, bottom: nav.y - m, maxW: area.w };
 
-    const top = Math.max(title.y + title.h, hint.y + hint.h);
+    let top = Math.max(title.y + title.h, hint.y + hint.h);
+    // 부분 고르기(레벨 3): 안내 글 아래 가운데에 받침 기둥/접시 버튼. 버튼은 모양 단계에만 보이지만,
+    // 자리는 레벨 내내 비워 두어 단계가 바뀌어도 도자기 위치가 흔들리지 않게 한다.
+    const names = this.state.partNames;
+    if (names) {
+      const bw = S(150);
+      const bh = S(64);
+      const gap = S(10);
+      const pad = S(8);
+      const w = names.length * bw + (names.length - 1) * gap + 2 * pad;
+      const r = { x: Math.round(area.x + (area.w - w) / 2), y: top + S(10), w, h: bh + 2 * pad + S(LEDGE) };
+      const shown = this.state.phase === 'shape';
+      if (shown) names.forEach((label, i) => this.addButton(`part:${i}`, 'parts', { x: r.x + pad + i * (bw + gap), y: r.y + pad, w: bw, h: bh }, { label }));
+      this.panels.parts.place(shown ? r : null, dpr);
+      top = r.y + r.h;
+    } else this.panels.parts.place(null, dpr);
     this.free = { x: area.x, y: top, w: area.w, h: nav.y - top };
 
     this.layoutToolbar(tool, S);
@@ -620,7 +665,11 @@ export class CanvasUI {
 
   // 시작화면: 큰 제목 + 시작하기. 나머지: 작은 제목 + 대사 한 줄 + 오른쪽 아래 건너뛰기.
   layoutText(r, S, m) {
-    const { title, line, button, skip } = this.text;
+    const { title, line, button, skip, devLevels } = this.text;
+    // 개발용 레벨 바로가기(시작화면 왼쪽 위)
+    for (let i = 0; i < (devLevels ?? 0); i++) {
+      this.addButton(`dev:level:${i}`, 'text', { x: r.x + m + i * S(132), y: r.y + m, w: S(120), h: S(64) }, { label: `레벨 ${i + 1}` });
+    }
     const textW = Math.min(r.w - 2 * S(48), S(960));
     const t = { titleSize: S(button ? 64 : 26), titleLH: S(button ? 82 : 36), lineSize: S(40), lineLH: S(58) };
     setFont(measureCtx, t.titleSize, 'display');
@@ -667,15 +716,15 @@ export class CanvasUI {
   // ── 입력 ──────────────────────────────────────────────────────
   isEnabled(b) {
     if (b.id === 'undo') return this.state.canUndo;
-    if (b.id === 'stack') return this.state.built < RINGS; // 끝까지 쌓으면 누를 수 없다.
+    if (b.id === 'stack') return this.state.built < this.state.maxBuilt; // 끝까지 쌓으면 누를 수 없다.
     if (b.id === 'result:next') return this.result.pass; // 실패하면 보이되 누를 수 없다.
     return true;
   }
 
   isSelected(b) {
-    const { tool, holeSize, patternKind } = this.state;
+    const { tool, holeSize, patternKind, part } = this.state;
     if (b.id === 'hint:toggle') return this.state.hintOpen;
-    return b.id === `tool:${tool}` || b.id === `size:${holeSize}` || b.id === `pattern:${patternKind}`;
+    return b.id === `tool:${tool}` || b.id === `size:${holeSize}` || b.id === `pattern:${patternKind}` || b.id === `part:${part}`;
   }
 
   buttonAt(x, y) {
@@ -686,7 +735,7 @@ export class CanvasUI {
   covers(x, y) {
     if (this.text || this.result) return true;
     if (this.buttonAt(x, y)) return true;
-    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'stack', 'submit'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
+    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'stack', 'submit', 'parts'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
   }
 
   pointerDown(x, y) {
@@ -824,6 +873,11 @@ export class CanvasUI {
     ctx.restore();
   }
 
+  drawParts(ctx, r) {
+    drawSlab(ctx, this.art, 'wood', 0, 0, r.w, r.h, this.s);
+    this.drawButtons(ctx, r, 'parts');
+  }
+
   drawToolbar(ctx, r) {
     const s = this.s;
     drawSlab(ctx, this.art, 'wood', 0, 0, r.w, r.h, s);
@@ -921,8 +975,8 @@ export class CanvasUI {
     const s = this.s;
     const pad = 14 * s;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    // 다듬기는 따로 삽화가 없어 손가락으로 겉면을 긋는 무늬 삽화를 쓴다.
-    const picture = this.art[`gesture-${this.state.tool === 'smooth' ? 'pattern' : this.state.tool}`];
+    // 다듬기·붙이기는 따로 삽화가 없어 손가락으로 겉면을 긋는 무늬 삽화를 쓴다.
+    const picture = this.art[`gesture-${this.state.tool === 'smooth' || this.state.tool === 'join' ? 'pattern' : this.state.tool}`];
     const width = HINT_ART * s;
     if (picture) {
       const height = width * picture.height / picture.width;
@@ -1018,7 +1072,7 @@ export class CanvasUI {
   // 목표 모양(점선)과 지금 모양(색)을 옆에서 본 단면으로 비교한다.
   drawChart(ctx, r) {
     const s = this.s;
-    const { radii, built, guide, holes, goal } = this.state;
+    const { radii, built, maxBuilt, guide, holes, goal } = this.state;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s * .7);
     if (!radii || !guide) return;
 
@@ -1051,7 +1105,7 @@ export class CanvasUI {
     ctx.strokeStyle = COLOR.clay;
     ctx.lineWidth = 2 * s;
     ctx.stroke();
-    outline(guide);
+    outline(guide, maxBuilt);
     ctx.setLineDash([6 * s, 5 * s]);
     ctx.strokeStyle = COLOR.ink;
     ctx.lineWidth = 2 * s;

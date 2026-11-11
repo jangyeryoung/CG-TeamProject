@@ -26,7 +26,6 @@ export const HOLE_SIZES = {
   large: { rho: 0.1, label: '크게' },
 };
 
-const FOOT_WALL = 0.08; // 굽다리 벽 두께(가로)
 const SEGMENTS = 96; // 둘레 분할 수
 const LIP_STEPS = 6; // 둥근 입술 분할 수
 const BRUSH_SIGMA = 0.24; // 변형이 퍼지는 높이 범위(가우시안 표준편차)
@@ -41,19 +40,6 @@ const SLOT_GAP = 0.25; // 구멍 자리 표시 사이 최소 간격(표면 거�
 const GROOVE_DEPTH = 0.004; // 무늬 홈의 겉보기 깊이(법선을 기울이는 정도)
 const INNER_FROM = Math.ceil(((FLOOR + 0.05) / HEIGHT) * (RINGS - 1)); // 안쪽 벽이 시작되는 고리
 const PROFILE_LEN = 2 + (RINGS - 1) + (LIP_STEPS - 1) + (RINGS - INNER_FROM) + 2;
-
-// 굽다리 단면(반지름, 높이): 안쪽 바닥 → 바깥 바닥 → 바깥 비탈 → 윗단 → 안쪽 비탈.
-// 본체 단면과 같은 방향이라 법선이 표면 바깥(안쪽 비탈은 빈 공간 쪽)을 향한다.
-export function footProfile({ height, topRadius, bottomRadius }) {
-  const inner = FOOT_WALL;
-  return [
-    [bottomRadius - inner, -height],
-    [bottomRadius, -height],
-    [topRadius, 0],
-    [topRadius - inner, 0],
-    [bottomRadius - inner, -height],
-  ];
-}
 
 export function ringY(i) {
   return (i / (RINGS - 1)) * HEIGHT;
@@ -275,6 +261,19 @@ export function wallAt(radii, p, built = RINGS) {
 }
 
 // ── 메시 ────────────────────────────────────────────────────────
+// rows × (cols + 1) 격자 정점(행마다 cols + 1 개)을 잇는 삼각형 인덱스
+function gridIndex(rows, cols) {
+  const index = [];
+  for (let k = 0; k < rows - 1; k++) {
+    for (let j = 0; j < cols; j++) {
+      const a = k * (cols + 1) + j;
+      const b = a + cols + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  return index;
+}
+
 const COS = new Float32Array(SEGMENTS + 1);
 const SIN = new Float32Array(SEGMENTS + 1);
 for (let j = 0; j <= SEGMENTS; j++) {
@@ -285,9 +284,10 @@ for (let j = 0; j <= SEGMENTS; j++) {
 // 닫힌 단면: 바닥 중심 → 바깥 바닥 → 바깥 벽 → 둥근 입술 → 안쪽 벽 → 안쪽 바닥 중심.
 // 이 순서로 돌면 (dy, -dx) 가 항상 표면 바깥(안쪽 벽은 빈 공간 쪽)을 향한다.
 // 아직 쌓지 않은 고리는 지금 입구 높이(top)에 겹쳐 두어 보이지 않게 한다(정점 수는 늘 같다).
+// floorY: 안쪽 바닥 높이. 높이면(붙인 제기형 토기의 접시 바닥) 그 아래 안쪽 벽은 바닥 한 점에 겹쳐 속이 찬 기둥이 된다.
 const PX = new Float32Array(PROFILE_LEN);
 const PY = new Float32Array(PROFILE_LEN);
-function fillProfile(radii, built) {
+function fillProfile(radii, built, floorY) {
   const topH = topY(built);
   let n = 0;
   const put = (x, y) => {
@@ -303,19 +303,24 @@ function fillProfile(radii, built) {
     const a = (k / LIP_STEPS) * Math.PI;
     put(top - WALL / 2 + (WALL / 2) * Math.cos(a), topH + (WALL / 2) * Math.sin(a));
   }
-  for (let i = RINGS - 1; i >= INNER_FROM; i--) put(radii[i] - WALL, Math.min(ringY(i), topH));
-  put(Math.max(Math.min(radiusAt(radii, FLOOR), radii[INNER_FROM]) - WALL - 0.04, 0.02), FLOOR);
-  put(0, FLOOR);
+  const innerFrom = Math.min(Math.ceil(((floorY + 0.05) / HEIGHT) * (RINGS - 1)), RINGS - 1); // 기본 바닥이면 INNER_FROM
+  const floorR = Math.max(Math.min(radiusAt(radii, floorY), radii[innerFrom]) - WALL - 0.04, 0.02);
+  for (let i = RINGS - 1; i >= INNER_FROM; i--) {
+    if (ringY(i) < floorY) put(floorR, floorY);
+    else put(radii[i] - WALL, Math.min(ringY(i), topH));
+  }
+  put(floorR, floorY);
+  put(0, floorY);
 }
 
 // 안쪽은 깊을수록 어둡게(빛이 덜 드는 효과를 미리 구워 둔다). 깊이는 지금 입구 높이 기준.
 const INNER_START = 2 + (RINGS - 1) + (LIP_STEPS - 1);
-function shadeAt(k, built) {
+function shadeAt(k, built, floorY) {
   if (k < INNER_START) return 1;
   if (k >= PROFILE_LEN - 2) return 0.28;
   const topH = topY(built);
-  const y = Math.min(ringY(RINGS - 1 - (k - INNER_START)), topH);
-  return 0.3 + 0.42 * ((y - FLOOR) / (topH - FLOOR));
+  const y = THREE.MathUtils.clamp(ringY(RINGS - 1 - (k - INNER_START)), floorY, topH);
+  return 0.3 + 0.42 * ((y - floorY) / (topH - floorY));
 }
 
 // 겹쳐 둔 점을 건너뛰고 앞뒤로 다른 점을 찾는다(법선이 0 이 되지 않게).
@@ -396,7 +401,6 @@ export class PotteryView {
   // patternTexture: 무늬 텍스처(patterns.js 의 PatternTexture)
   constructor(patternTexture) {
     this.patternTexture = patternTexture;
-    this.foot = null;
     this.group = new THREE.Group();
 
     const count = PROFILE_LEN * (SEGMENTS + 1);
@@ -404,16 +408,8 @@ export class PotteryView {
     body.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
     body.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
     body.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
-    this.shadeBuilt = 0; // 그늘을 마지막으로 계산한 쌓은 고리 수
-    const index = [];
-    for (let k = 0; k < PROFILE_LEN - 1; k++) {
-      for (let j = 0; j < SEGMENTS; j++) {
-        const a = k * (SEGMENTS + 1) + j;
-        const b = a + SEGMENTS + 1;
-        index.push(a, b, a + 1, b, b + 1, a + 1);
-      }
-    }
-    body.setIndex(index);
+    this.shadeKey = ''; // 그늘을 마지막으로 계산한 쌓은 고리 수·바닥 높이
+    body.setIndex(gridIndex(PROFILE_LEN, SEGMENTS));
 
     this.holeUniforms = Array.from({ length: MAX_HOLES }, () => new THREE.Vector4());
     this.holeCount = { value: 0 };
@@ -443,37 +439,18 @@ export class PotteryView {
     this.group.add(this.cut);
   }
 
-  // 고정 굽다리(레벨 3): 본체 아래 y ∈ [-height, 0] 에 속이 빈 원뿔대를 둔다. null 이면 없앤다.
-  // 편집 레이캐스트 대상(this.mesh)이 아니므로 눌러도 아무 일도 일어나지 않는다.
-  setFoot(foot) {
-    if (this.foot) {
-      this.group.remove(this.foot);
-      this.foot.geometry.dispose();
-      this.foot.material.dispose();
-      this.foot = null;
-    }
-    if (!foot) return;
-    const points = footProfile(foot).map(([r, y]) => new THREE.Vector2(r, y));
-    this.foot = new THREE.Mesh(
-      new THREE.LatheGeometry(points, SEGMENTS),
-      new THREE.MeshStandardMaterial({ color: 0xb8714a, roughness: 0.88, metalness: 0 }),
-    );
-    this.foot.castShadow = true;
-    this.foot.receiveShadow = true;
-    this.group.add(this.foot);
-  }
-
   // patterns 를 주면 무늬 텍스처도 다시 그린다(변형 중 매 프레임에는 주지 않는다).
-  // built: 쌓은 고리 수(그 위는 아직 없는 부분)
-  update(radii, built, holes, patterns) {
-    fillProfile(radii, built);
+  // built: 쌓은 고리 수(그 위는 아직 없는 부분), floorY: 안쪽 바닥 높이(fillProfile 참고)
+  update(radii, built, holes, patterns, floorY = FLOOR) {
+    fillProfile(radii, built, floorY);
     const pos = this.mesh.geometry.attributes.position;
     const nor = this.mesh.geometry.attributes.normal;
-    if (built !== this.shadeBuilt) {
+    const key = `${built}:${floorY}`;
+    if (key !== this.shadeKey) {
       const shade = this.mesh.geometry.attributes.shade;
-      for (let k = 0; k < PROFILE_LEN; k++) shade.array.fill(shadeAt(k, built), k * (SEGMENTS + 1), (k + 1) * (SEGMENTS + 1));
+      for (let k = 0; k < PROFILE_LEN; k++) shade.array.fill(shadeAt(k, built, floorY), k * (SEGMENTS + 1), (k + 1) * (SEGMENTS + 1));
       shade.needsUpdate = true;
-      this.shadeBuilt = built;
+      this.shadeKey = key;
     }
     for (let k = 0; k < PROFILE_LEN; k++) {
       const prev = distinct(k, -1);
@@ -537,9 +514,7 @@ export class PotteryView {
 function ribbon(count, color, opacity) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
-  const index = [];
-  for (let k = 0; k < count - 1; k++) index.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
-  g.setIndex(index);
+  g.setIndex(gridIndex(count, 1)); // 정점 2k(안쪽)·2k+1(바깥쪽) 띠, 양면 재질이라 감기 방향 무관
   const mesh = new THREE.Mesh(
     g,
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
@@ -560,15 +535,7 @@ function areaShell() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage));
-  const index = [];
-  for (let i = 0; i < RINGS - 1; i++) {
-    for (let j = 0; j < SEGMENTS; j++) {
-      const a = i * (SEGMENTS + 1) + j;
-      const b = a + SEGMENTS + 1;
-      index.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  g.setIndex(index);
+  g.setIndex(gridIndex(RINGS, SEGMENTS));
   const mesh = new THREE.Mesh(
     g,
     new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
