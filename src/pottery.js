@@ -261,6 +261,19 @@ export function wallAt(radii, p, built = RINGS) {
 }
 
 // ── 메시 ────────────────────────────────────────────────────────
+// rows × (cols + 1) 격자 정점(행마다 cols + 1 개)을 잇는 삼각형 인덱스
+function gridIndex(rows, cols) {
+  const index = [];
+  for (let k = 0; k < rows - 1; k++) {
+    for (let j = 0; j < cols; j++) {
+      const a = k * (cols + 1) + j;
+      const b = a + cols + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  return index;
+}
+
 const COS = new Float32Array(SEGMENTS + 1);
 const SIN = new Float32Array(SEGMENTS + 1);
 for (let j = 0; j <= SEGMENTS; j++) {
@@ -396,15 +409,7 @@ export class PotteryView {
     body.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
     body.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     this.shadeKey = ''; // 그늘을 마지막으로 계산한 쌓은 고리 수·바닥 높이
-    const index = [];
-    for (let k = 0; k < PROFILE_LEN - 1; k++) {
-      for (let j = 0; j < SEGMENTS; j++) {
-        const a = k * (SEGMENTS + 1) + j;
-        const b = a + SEGMENTS + 1;
-        index.push(a, b, a + 1, b, b + 1, a + 1);
-      }
-    }
-    body.setIndex(index);
+    body.setIndex(gridIndex(PROFILE_LEN, SEGMENTS));
 
     this.holeUniforms = Array.from({ length: MAX_HOLES }, () => new THREE.Vector4());
     this.holeCount = { value: 0 };
@@ -509,9 +514,7 @@ export class PotteryView {
 function ribbon(count, color, opacity) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
-  const index = [];
-  for (let k = 0; k < count - 1; k++) index.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
-  g.setIndex(index);
+  g.setIndex(gridIndex(count, 1)); // 정점 2k(안쪽)·2k+1(바깥쪽) 띠, 양면 재질이라 감기 방향 무관
   const mesh = new THREE.Mesh(
     g,
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
@@ -532,15 +535,7 @@ function areaShell() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage));
-  const index = [];
-  for (let i = 0; i < RINGS - 1; i++) {
-    for (let j = 0; j < SEGMENTS; j++) {
-      const a = i * (SEGMENTS + 1) + j;
-      const b = a + SEGMENTS + 1;
-      index.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  g.setIndex(index);
+  g.setIndex(gridIndex(RINGS, SEGMENTS));
   const mesh = new THREE.Mesh(
     g,
     new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),

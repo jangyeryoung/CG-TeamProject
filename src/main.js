@@ -26,11 +26,11 @@ import {
   HEIGHT,
   FLOOR,
   holeSlots,
-  radiusAt,
 } from './pottery.js';
 import { PatternTexture, appendPoint, splitStroke } from './patterns.js';
 import { LEVELS, STORY, ENDING } from './goals.js';
-import { buildChecks, judge, guideRadii, squeeze, mergeParts, splitParts, mergedRings } from './judge.js';
+import { buildChecks, judge, guideRadii } from './judge.js';
+import { squeeze, mergeParts, splitParts, mergedRings, joinedProfile } from './parts.js';
 import { step, linesOf, IdleTimer } from './flow.js';
 
 const GAME_TITLE = '선사시대 토기 공방';
@@ -97,7 +97,7 @@ const state = {
   level: 0,
   checks: [],
 };
-const history = []; // 작업 단위 스냅샷 { radii, holes, patterns }
+const history = []; // 작업 단위 스냅샷(snapshot)
 let phaseStart = 0; // 지금 단계를 시작할 때의 history 길이 — 앞 단계의 작업으로는 되돌리지 않는다(단계는 앞으로만 간다)
 
 const ui = new CanvasUI(handleAction);
@@ -105,6 +105,27 @@ const ui = new CanvasUI(handleAction);
 // ── 상태 변경 ──────────────────────────────────────────────────
 function snapshot() {
   return { radii: state.radii.slice(), built: state.built, holes: state.holes.slice(), patterns: state.patterns.slice() };
+}
+
+// 빚던 토기를 버리고 처음 원통(아래 BASE_RINGS 고리만)으로 되돌린다.
+function resetPot() {
+  state.radii = createInitialRadii();
+  state.built = BASE_RINGS;
+  state.holes = [];
+  state.patterns = [];
+}
+
+// 드래그로 바꾼 모양(변형·다듬기)을 확정한다. 시작 모양(base)과 달라졌을 때만 되돌리기 기록을 남긴다.
+function commitShape(base) {
+  if (!state.radii.some((v, i) => Math.abs(v - base[i]) > 1e-5)) return;
+  pushHistory({ ...snapshot(), radii: base });
+  changed();
+}
+
+// 화면 (x, y) 아래의 토기(hit)와 옆벽(wall: 표면 좌표·면, 옆벽이 아니면 null)
+function wallUnder(x, y) {
+  const hit = stage.pick(x, y, pottery.mesh);
+  return { hit, wall: hit && wallAt(state.radii, hit.point, state.built) };
 }
 
 function pushHistory(prev) {
@@ -136,18 +157,6 @@ function hintLive() {
 // 지금 부분을 쌓을 수 있는 고리 수
 function maxBuilt() {
   return LEVELS[state.level].parts?.[state.part].rings ?? RINGS;
-}
-
-// 붙이기 단계 힌트 그림: 부분들을 아래부터 이어 붙인 단면을 온 높이(HEIGHT)에 맞춰 줄인다.
-function joinedProfile(list) {
-  const hs = list.map((p) => topY(p.rings));
-  const total = hs.reduce((a, b) => a + b);
-  return Float32Array.from({ length: RINGS }, (_, i) => {
-    let y = (i / (RINGS - 1)) * total;
-    let k = 0;
-    while (k < list.length - 1 && y > hs[k]) y -= hs[k++];
-    return radiusAt(list[k].radii, y);
-  });
 }
 
 // 힌트의 단면 그림: 모양 단계면 지금 부분의 점선 모양(부분 높이에 맞춤), 붙이기·다듬기 단계면 이어 붙인 모양.
@@ -202,10 +211,7 @@ function startLevel(index) {
   const level = LEVELS[index];
   state.level = index;
   state.checks = buildChecks(level);
-  state.radii = createInitialRadii();
-  state.built = BASE_RINGS;
-  state.holes = [];
-  state.patterns = [];
+  resetPot();
   state.part = 0;
   state.parts = [];
   state.joined = false;
@@ -234,15 +240,22 @@ function showGoal() {
   ui.update({ goal: part ? { ...level, description: part.description } : level, checks: state.checks.filter(shownCheck) });
 }
 
+// 지금 빚는 부분을 따로 둔다(부분을 바꾸거나 붙이기 전에).
+function savePart() {
+  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+}
+
 // 모양 단계에서 빚을 부분을 바꾼다. 빚던 부분은 그대로 두었다가 다시 고르면 이어서 빚는다(처음 고르면 원통).
 // 되돌리기는 지금 부분에서 한 작업까지만 된다.
 function switchPart(part) {
   if (part === state.part) return;
-  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+  savePart();
   const next = state.parts[part];
   state.part = part;
-  state.radii = next ? next.radii.slice() : createInitialRadii();
-  state.built = next?.built ?? BASE_RINGS;
+  if (next) {
+    state.radii = next.radii.slice();
+    state.built = next.built;
+  } else resetPot();
   phaseStart = history.length;
   ui.update({ part });
   showGoal();
@@ -251,7 +264,7 @@ function switchPart(part) {
 
 // 붙이기: 받침 기둥을 보이고, 접시(위 부분)를 지금 토기로 불러 그 위에 띄운다.
 function startJoin() {
-  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+  savePart();
   state.part = state.parts.length - 1;
   state.radii = state.parts[state.part].radii.slice();
   state.built = state.parts[state.part].built;
@@ -269,7 +282,7 @@ function placeDish() {
 // 붙인 토기 다듬기: 두 부분을 한 단면으로 합쳐 이음매까지 한 번에 다듬는다.
 function startMerge() {
   const parts = LEVELS[state.level].parts;
-  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+  savePart();
   state.radii = mergeParts(parts, state.parts.map((p) => p.radii));
   state.built = mergedRings(parts);
   state.merged = true;
@@ -421,10 +434,7 @@ function handleAction(id, value) {
     changed();
   } else if (id === 'reset' && state.phase === 'shape') {
     pushHistory(snapshot());
-    state.radii = createInitialRadii();
-    state.built = BASE_RINGS;
-    state.holes = [];
-    state.patterns = [];
+    resetPot();
     changed();
     ui.toast(MESSAGES.reset);
   } else if (id === 'stack' && state.phase === 'shape' && state.built < maxBuilt()) {
@@ -509,16 +519,12 @@ function applyDeform(o) {
 function finishDeform(o) {
   applyDeform(o);
   marks.hide();
-  if (state.radii.some((v, i) => Math.abs(v - o.base[i]) > 1e-5)) {
-    pushHistory({ radii: o.base, built: state.built, holes: state.holes.slice(), patterns: state.patterns.slice() });
-    changed();
-  }
+  commitShape(o.base);
 }
 
 // 누른 곳의 구멍 후보를 만들고 미리보기를 보여 준다.
 function previewHole(o, x, y) {
-  const hit = stage.pick(x, y, pottery.mesh);
-  const wall = hit && wallAt(state.radii, hit.point, state.built);
+  const { hit, wall } = wallUnder(x, y);
   o.onPot = Boolean(hit);
   if (!wall) {
     o.candidate = null;
@@ -548,8 +554,7 @@ function finishHole(o) {
 
 // 무늬 도구: 바깥 옆면을 맞히면 점을 더해 바로 덧그리고, 벗어나면 null 로 획을 끊는다.
 function carve(o) {
-  const hit = stage.pick(o.x, o.y, pottery.mesh);
-  const wall = hit && wallAt(state.radii, hit.point, state.built);
+  const { wall } = wallUnder(o.x, o.y);
   const pts = o.stroke.points;
   if (wall && !wall.inner) {
     if (appendPoint(state.radii, o.stroke, wall.y, wall.theta)) patternTex.draw(state.radii, state.patterns, o.stroke);
@@ -571,8 +576,7 @@ function finishPattern(o) {
 // 다듬기 도구: 바깥 옆면을 문지르는 동안 손가락 아래 좁은 띠를 다듬고, 그 범위를 그라데이션으로 보여 준다.
 // 손가락이 움직인 거리만큼만 다듬는다(가만히 누르고 있으면 바뀌지 않는다).
 function smoothAt(o) {
-  const hit = stage.pick(o.x, o.y, pottery.mesh);
-  const wall = hit && wallAt(state.radii, hit.point, state.built);
+  const { wall } = wallUnder(o.x, o.y);
   if (!wall || wall.inner) {
     marks.hide();
     o.lastX = null;
@@ -613,10 +617,7 @@ function dragJoin(o, y) {
 
 function finishSmooth(o) {
   marks.hide();
-  if (state.radii.some((v, i) => Math.abs(v - o.base[i]) > 1e-5)) {
-    pushHistory({ radii: o.base, built: state.built, holes: state.holes.slice(), patterns: state.patterns.slice() });
-    changed();
-  }
+  commitShape(o.base);
 }
 
 // ── 포인터 입력 ────────────────────────────────────────────────
@@ -781,8 +782,7 @@ function updateHover() {
     return;
   }
   if (state.tool === 'smooth') {
-    const hit = stage.pick(x, y, pottery.mesh);
-    const wall = hit && wallAt(state.radii, hit.point, state.built);
+    const { wall } = wallUnder(x, y);
     if (wall && !wall.inner) showSmoothArea(wall.y);
     else marks.hide();
     return;

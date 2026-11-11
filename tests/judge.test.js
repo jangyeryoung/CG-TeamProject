@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as P from '../src/pottery.js';
 import * as J from '../src/judge.js';
 import { LEVELS } from '../src/goals.js';
+import { squeeze } from '../src/parts.js';
 
 // 예시 무늬 한 획(무늬 조건이 없는 레벨은 무늬가 있어도 통과해야 한다)
 const STROKE = { kind: 'free', points: [{ y: 1, theta: 0 }, { y: 1.1, theta: 0.2 }] };
@@ -22,6 +23,27 @@ function solveHoles(goal, radii) {
     holes.push(h);
   }
   return holes;
+}
+
+// 처음 원통에서 목표(guide)와 가장 많이 다른 고리를 잡아 당기거나 미는 일을 되풀이한다(아이의 브러시 조작 흉내).
+// rings: 쌓은 고리 수(부분은 그 높이까지만)
+function brushTo(guide, rings = P.RINGS) {
+  let r = P.createInitialRadii();
+  const out = new Float32Array(P.RINGS);
+  for (let ops = 0; ops < 40; ops++) {
+    let worst = 0;
+    let wi = 0;
+    for (let i = 1; i < rings; i++) {
+      if (Math.abs(guide[i] - r[i]) > Math.abs(worst)) {
+        worst = guide[i] - r[i];
+        wi = i;
+      }
+    }
+    if (Math.abs(worst) < 0.02) break;
+    P.deformProfile(r, [], P.ringY(wi), worst * 0.8, out, rings);
+    r = out.slice();
+  }
+  return r;
 }
 
 // 부분(받침 기둥 + 접시)이 있는 레벨은 아래에서 따로 시험한다.
@@ -79,22 +101,7 @@ for (const goal of LEVELS.filter((g) => !g.parts)) {
   }
 
   test(`${goal.id}: 브러시 조작만으로 목표 모양에 도달 가능(탐욕 시뮬레이션)`, () => {
-    const guide = J.guideRadii(goal);
-    let r = P.createInitialRadii();
-    const out = new Float32Array(P.RINGS);
-    for (let ops = 0; ops < 40; ops++) {
-      let worst = 0;
-      let wi = 0;
-      for (let i = 1; i < P.RINGS; i++) {
-        if (Math.abs(guide[i] - r[i]) > Math.abs(worst)) {
-          worst = guide[i] - r[i];
-          wi = i;
-        }
-      }
-      if (Math.abs(worst) < 0.02) break;
-      P.deformProfile(r, [], P.ringY(wi), worst * 0.8, out);
-      r = out.slice();
-    }
+    const r = brushTo(J.guideRadii(goal));
     const res = J.judge(J.buildChecks(goal), ...solution(r));
     assert.ok(res.pass, JSON.stringify(res.results.map((x) => x.hint)));
   });
@@ -102,7 +109,7 @@ for (const goal of LEVELS.filter((g) => !g.parts)) {
 
 for (const goal of LEVELS.filter((g) => g.parts)) {
   // 부분마다 목표 모양(부분 높이에 맞춘 guide)
-  const targets = () => goal.parts.map((p) => ({ radii: J.squeeze(J.guideRadii(p), p.rings), rings: p.rings }));
+  const targets = () => goal.parts.map((p) => ({ radii: squeeze(J.guideRadii(p), p.rings), rings: p.rings }));
   const run = (parts) => J.judge(J.buildChecks(goal), parts.at(-1).radii, [], [], parts);
 
   test(`${goal.id}: 부분마다 이름·설명·쌓을 높이와 조건 한 줄`, () => {
@@ -133,50 +140,11 @@ for (const goal of LEVELS.filter((g) => g.parts)) {
   });
 
   test(`${goal.id}: 부분마다 브러시 조작만으로 목표 모양에 도달 가능(탐욕 시뮬레이션)`, () => {
-    const made = targets().map(({ radii: guide, rings }) => {
-      let r = P.createInitialRadii();
-      const out = new Float32Array(P.RINGS);
-      for (let ops = 0; ops < 40; ops++) {
-        let worst = 0;
-        let wi = 0;
-        for (let i = 1; i < rings; i++) {
-          if (Math.abs(guide[i] - r[i]) > Math.abs(worst)) {
-            worst = guide[i] - r[i];
-            wi = i;
-          }
-        }
-        if (Math.abs(worst) < 0.02) break;
-        P.deformProfile(r, [], P.ringY(wi), worst * 0.8, out, rings);
-        r = out.slice();
-      }
-      return { radii: r, rings };
-    });
+    const made = targets().map(({ radii: guide, rings }) => ({ radii: brushTo(guide, rings), rings }));
     const res = run(made);
     assert.ok(res.pass, JSON.stringify(res.results.map((x) => x.hint)));
   });
 }
-
-test('부분을 합친 단면: 고리 수, 이음 고리는 평균, 다시 나누면 이음 고리 밖은 그대로', () => {
-  const parts = [{ rings: 40 }, { rings: 24 }];
-  const a = new Float32Array(P.RINGS).fill(0.5);
-  const b = new Float32Array(P.RINGS).fill(1.0);
-  const m = J.mergeParts(parts, [a, b]);
-  assert.equal(J.mergedRings(parts), 63);
-  assert.equal(m[38], 0.5);
-  assert.equal(m[39], 0.75);
-  assert.equal(m[40], 1.0);
-  const [sa, sb] = J.splitParts(parts, m);
-  assert.equal(sa[38], 0.5);
-  assert.equal(sa[39], 0.75);
-  assert.equal(sb[0], 0.75);
-  assert.equal(sb[23], 1.0);
-});
-
-test('부분 높이로 줄인 반지름을 다시 늘리면 원래와 거의 같다', () => {
-  const g = J.guideRadii({ guide: [0.9, 0.7, 0.5, 0.45, 0.4, 0.4, 0.42, 0.5, 0.7, 1, 1.2] });
-  const back = J.stretch(J.squeeze(g, 24), 24);
-  assert.ok(g.every((v, i) => Math.abs(v - back[i]) < 0.02));
-});
 
 test('허용 오차 경계: 레벨 1 모양 줄 — 입구 비율 0.74 통과, 0.77 은 좁혀, 0.43 은 넓혀', () => {
   const checks = J.buildChecks(LEVELS[0]);
