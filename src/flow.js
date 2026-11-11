@@ -36,6 +36,8 @@ export function step(flow, event, content) {
     case 'next': // 성공했을 때만. 마지막 레벨 다음은 엔딩
       if (scene !== 'result' || !flow.pass) return flow;
       return level + 1 < content.levels.length ? { scene: 'intro', level: level + 1, line: 0 } : { scene: 'ending', level, line: 0 };
+    case 'jump': // 개발용: 시작화면에서 레벨 설명(그 레벨의 시작)으로 바로 간다
+      return scene === 'title' && content.levels[event.level] ? { scene: 'intro', level: event.level, line: 0 } : flow;
     case 'idle':
       return scene === 'title' ? flow : TITLE;
     default:

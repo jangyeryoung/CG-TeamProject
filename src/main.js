@@ -365,7 +365,8 @@ function showFlowText() {
   const { scene, level, line } = flow;
   if (scene === 'title') {
     resetGame();
-    ui.showText({ title: GAME_TITLE, button: '시작하기' });
+    // 개발 서버에서만 왼쪽 위에 레벨 바로가기 버튼을 둔다(배포 빌드에는 없음).
+    ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: import.meta.env.DEV ? LEVELS.length : 0 });
   } else {
     const title = scene === 'intro' ? `레벨 ${level + 1} · ${LEVELS[level].name}` : GAME_TITLE;
     ui.showText({ title, line: linesOf(flow, content)[line], skip: true });
@@ -437,6 +438,7 @@ function handleAction(id, value) {
   else if (id === 'rotate:right') stage.rotateStep(1);
   else if (id === 'result:restart') go({ type: 'restart' });
   else if (id === 'result:next') go({ type: 'next' });
+  else if (id.startsWith('dev:level:')) go({ type: 'jump', level: Number(id.slice(10)) });
   else if (id.startsWith('flow:')) go({ type: id.slice(5) });
 }
 
