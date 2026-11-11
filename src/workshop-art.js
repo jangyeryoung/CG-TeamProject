@@ -46,29 +46,27 @@ export function drawSlab(ctx, art, material, x, y, w, h, scale, shallow = false)
 }
 
 // 목표 기형은 판정에 쓰는 높이별 반지름을 그대로 사용한다.
+// 부분(받침 기둥 + 접시)이 있으면 부분 높이(고리 수) 비율대로 아래부터 이어 그린다.
 export function drawGoalPot(ctx, goal, x, y, size) {
   if (!goal) return;
-  const profile = goal.guide;
-  const k = size / Math.max(2 * Math.max(...profile), 2 + (goal.foot?.height ?? 0)) * .87;
+  const parts = goal.parts ?? [{ guide: goal.guide, rings: 64 }];
+  const total = parts.reduce((h, p) => h + p.rings - 1, 0);
+  // 점: [반지름, 높이(0~2)]
+  const profile = parts.flatMap((p, n) => {
+    const below = parts.slice(0, n).reduce((h, q) => h + q.rings - 1, 0);
+    return p.guide.map((r, i) => [r, 2 * (below + (p.rings - 1) * i / (p.guide.length - 1)) / total]);
+  });
+  const widest = Math.max(...profile.map(([r]) => r));
+  const k = size / Math.max(2 * widest, 2) * .87;
   const top = y - k;
-  const sideY = i => y + k - 2 * k * i / (profile.length - 1);
   ctx.fillStyle = '#87502e';
-  if (goal.foot) {
-    const foot = goal.foot;
-    ctx.beginPath();
-    ctx.moveTo(x - k * foot.topRadius, y + k - 1);
-    ctx.lineTo(x - k * foot.bottomRadius, y + k * (1 + foot.height));
-    ctx.lineTo(x + k * foot.bottomRadius, y + k * (1 + foot.height));
-    ctx.lineTo(x + k * foot.topRadius, y + k - 1);
-    ctx.fill();
-  }
   ctx.beginPath();
-  profile.forEach((r, i) => ctx.lineTo(x - k * r, sideY(i)));
-  for (let i = profile.length - 1; i >= 0; i--) ctx.lineTo(x + k * profile[i], sideY(i));
+  profile.forEach(([r, h]) => ctx.lineTo(x - k * r, y + k - k * h));
+  for (let i = profile.length - 1; i >= 0; i--) ctx.lineTo(x + k * profile[i][0], y + k - k * profile[i][1]);
   ctx.closePath();
   ctx.fill();
   ctx.beginPath();
-  ctx.ellipse(x, top, k * profile.at(-1), k * .14, 0, 0, 2 * Math.PI);
+  ctx.ellipse(x, top, k * profile.at(-1)[0], k * .14, 0, 0, 2 * Math.PI);
   ctx.fillStyle = '#442b17';
   ctx.fill();
   if (goal.holes) {

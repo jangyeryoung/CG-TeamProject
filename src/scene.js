@@ -13,6 +13,7 @@ const VIEWS = {
   hole: { zoom: 0.68, el: 0.16 }, // 구멍 도구: 약 1.5배 확대
   pattern: { zoom: 1, el: 0.24 }, // 무늬 도구: 모양 도구와 같은 시점(자동 확대 없음)
   smooth: { zoom: 1, el: 0.24 }, // 다듬기 도구: 모양 도구와 같은 시점
+  join: { zoom: 1, el: 0.24 }, // 붙이기(레벨 3): 모양 도구와 같은 시점
 };
 export const ZOOM_MIN = 0.7;
 export const ZOOM_MAX = 2.0;
@@ -94,7 +95,6 @@ export class Stage {
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(3, 6, 4);
     key.target.position.set(0, HEIGHT / 2, 0);
-    this.key = key;
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 1, far: 20 });
@@ -111,17 +111,14 @@ export class Stage {
       new THREE.MeshStandardMaterial({ color: 0x5e4130, roughness: 0.75 }),
     );
     wheel.position.y = -0.071;
-    this.wheel = wheel;
     wheel.receiveShadow = true;
     const stand = new THREE.Mesh(
       new THREE.CylinderGeometry(0.45, 0.6, 1.6, 48),
       new THREE.MeshStandardMaterial({ color: 0x3f2b20, roughness: 0.85 }),
     );
     stand.position.y = -0.94;
-    this.stand = stand;
     scene.add(wheel, stand);
 
-    this.ground = 0; // 굽다리 높이: 물레 받침을 이만큼 내린다
     this.mode = 'shape';
     this.userZoom = 1;
     this.fitDist = 6;
@@ -134,19 +131,8 @@ export class Stage {
     this.ndc = new THREE.Vector2();
   }
 
-  // 굽다리가 있으면 받침을 내리고, 화면 맞춤 높이와 시점 중심에 굽다리를 포함한다. resize 를 다시 불러야 거리에 반영된다.
-  setGround(offset) {
-    this.ground = offset;
-    this.wheel.position.y = -0.071 - offset;
-    this.stand.position.y = -0.94 - offset;
-    this.key.target.position.y = this.targetY();
-    this.finishTween();
-    this.view.ty = this.targetY();
-    this.applyView();
-  }
-
   targetY() {
-    return HEIGHT / 2 - this.ground / 2;
+    return HEIGHT / 2;
   }
 
   // free: UI 를 뺀 빈 영역(CSS px). 도자기가 이 영역 가운데에 오도록 투영 중심을 옮긴다.
@@ -158,7 +144,7 @@ export class Stage {
     const cy = free.y + free.h / 2;
     this.camera.setViewOffset(w, h, w / 2 - cx, h / 2 - cy, w, h);
     this.camera.updateProjectionMatrix();
-    const visible = Math.max(((POT_FIT_H + this.ground) * h) / (0.72 * free.h), (POT_FIT_W * h) / (0.9 * free.w));
+    const visible = Math.max((POT_FIT_H * h) / (0.72 * free.h), (POT_FIT_W * h) / (0.9 * free.w));
     this.fitDist = visible / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
     this.finishTween();
     this.view.dist = this.autoRotate ? this.fitDist : this.modeDist(this.mode);

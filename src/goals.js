@@ -20,7 +20,11 @@
 //             band      { from, to, label, tolerance? } 구멍 중심이 있어야 할 높이 비율
 //             level     구멍들의 높이 차 허용 범위(높이 비율, 생략 가능)
 // patterns  : (생략 가능) { none: true } 무늬를 새기지 않아야 통과 — 화면 문장 '무늬가 없어요'
-// foot      : (생략 가능) 처음부터 붙어 있는 굽다리 { height, topRadius, bottomRadius } (임시값)
+// parts     : (생략 가능) 따로 빚어 이어 붙이는 두 부분(아래, 위). 있으면 레벨의 guide·shape 대신 부분마다
+//             { name, description, rings, guide, shapeText, shape } 를 둔다. rings 는 그 부분을 쌓을 수 있는 고리 수
+//             (BASE_RINGS + STACK_RINGS × n, 높이 = 2.0 × (rings - 1) / 63). guide 는 그 부분 높이의 0~100% 기준.
+//             제작은 모양(두 부분을 오가며 빚기) → 붙이기(위 부분을 끌어 내려 아래 부분에 붙임) → 다듬기 단계다.
+//             shape 의 outline 규칙에 regions(4개)를 주면 고칠 부위 이름을 바꾼다(높이 0~30·30~60·60~80·80~100%).
 //
 // 허용 범위는 터치 조작을 고려해 넉넉하게 잡는다(모양은 처음 값의 1.5배, 구멍 위치는 2배).
 // ──────────────────────────────────────────────────────────────────────────
@@ -73,15 +77,29 @@ export const LEVELS = [
   {
     id: 'level-3-pedestal',
     name: '제기형 토기',
-    intro: ['제기형 토기는 받침 위에 올린 그릇이에요.', '받침은 이미 붙어 있어요.', '그 위의 몸통을 빚어 봐요.'],
-    description: '받침 위에 아래쪽이 볼록한 토기를 만들어요.',
-    guide: [0.62, 0.8, 0.9, 0.92, 0.9, 0.84, 0.76, 0.68, 0.62, 0.6, 0.62],
-    shapeText: '아래쪽이 볼록해요',
-    shape: [
-      { feature: 'bodyWidth', target: 0.9, tolerance: 0.18 },
-      { feature: 'baseRatio', target: 0.67, tolerance: 0.18 },
-      { feature: 'bellyHeight', target: 0.33, tolerance: 0.18 },
+    intro: [
+      '제기형 토기는 고강동 유적에서 발견된 제사 그릇이에요.',
+      '아래쪽 받침 기둥과 위쪽 접시를 따로 빚어요.',
+      '둘을 이어 붙인 뒤 매끈하게 다듬어 완성해요.',
     ],
-    foot: { height: 0.45, topRadius: 0.32, bottomRadius: 0.62 },
+    description: '받침 기둥과 접시를 따로 빚고, 이어 붙여 다듬어요.',
+    parts: [
+      {
+        name: '받침 기둥',
+        description: '받침 기둥을 빚어요. 바닥에서 완만하게 좁아지며 위로 곧게 올라가요.',
+        rings: 40,
+        guide: [0.7, 0.62, 0.54, 0.48, 0.44, 0.41, 0.39, 0.38, 0.38, 0.39, 0.4],
+        shapeText: '받침 기둥: 바닥은 넓고 기둥은 좁아요',
+        shape: [{ outline: true, tolerance: 0.075, regions: ['바닥 쪽을', '기둥 아래쪽을', '기둥 위쪽을', '기둥 끝을'] }],
+      },
+      {
+        name: '접시',
+        description: '접시를 빚어요. 위로 갈수록 넓게 벌어지는 얕은 접시예요.',
+        rings: 24,
+        guide: [0.4, 0.48, 0.58, 0.7, 0.82, 0.94, 1.05, 1.14, 1.21, 1.26, 1.28],
+        shapeText: '접시: 위로 갈수록 넓게 벌어져요',
+        shape: [{ outline: true, tolerance: 0.075, regions: ['접시 바닥을', '접시 아래쪽을', '접시 위쪽을', '접시 입구를'] }],
+      },
+    ],
   },
 ];

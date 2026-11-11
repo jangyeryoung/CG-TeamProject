@@ -1,4 +1,4 @@
-import { HEIGHT, RINGS, HOLE_SIZES } from './pottery.js';
+import { HEIGHT, RINGS, HOLE_SIZES, ringY, radiusAt } from './pottery.js';
 import { TOLERANCE_SCALE } from './goals.js';
 
 // 목표(goals.js)를 조건 목록으로 바꾸고, 도자기 상태(radii, holes, patterns)를 판정한다.
@@ -33,6 +33,58 @@ const OUTLINE_REGIONS = [
 ];
 
 const tOf = (i) => i / (RINGS - 1);
+
+// ── 부분(레벨 3: 받침 기둥 + 접시) ─────────────────────────────
+// 부분은 rings 개 고리까지만 쌓는다. 그 높이를 0~100% 로 보고 고리 RINGS 개로 다시 나눠
+// 온 높이 토기와 같은 판정을 쓴다.
+export function stretch(radii, rings) {
+  const h = ringY(rings - 1);
+  return Float32Array.from({ length: RINGS }, (_, i) => radiusAt(radii, tOf(i) * h));
+}
+
+// 붙인 뒤에는 부분들을 아래부터 이어 붙인 한 단면(고리 배열)으로 다듬는다.
+// 부분 k 의 고리 j 는 합친 단면의 고리 (앞 부분들의 rings - 1 합) + j 이고, 이음 고리는 두 부분이 함께 쓴다(평균).
+// 고리 간격이 같아 합친 단면의 고리 높이(ringY)가 붙인 토기의 실제 높이와 같다.
+function partStarts(parts) {
+  let at = 0;
+  return parts.map((p) => {
+    const start = at;
+    at += p.rings - 1;
+    return start;
+  });
+}
+
+// 합친 단면의 쌓은 고리 수
+export function mergedRings(parts) {
+  return partStarts(parts).at(-1) + parts.at(-1).rings;
+}
+
+// list: 부분마다 반지름 배열(RINGS 길이)
+export function mergeParts(parts, list) {
+  const out = new Float32Array(RINGS);
+  partStarts(parts).forEach((start, k) => {
+    for (let j = 0; j < parts[k].rings; j++) out[start + j] = j === 0 && k > 0 ? (out[start] + list[k][0]) / 2 : list[k][j];
+  });
+  const n = mergedRings(parts);
+  out.fill(out[n - 1], n);
+  return out;
+}
+
+// mergeParts 의 반대: 부분마다 반지름 배열(그 부분 위로는 맨 위 값)
+export function splitParts(parts, merged) {
+  return partStarts(parts).map((start, k) => {
+    const r = new Float32Array(RINGS);
+    r.set(merged.subarray(start, start + parts[k].rings));
+    r.fill(r[parts[k].rings - 1], parts[k].rings);
+    return r;
+  });
+}
+
+// stretch 의 반대: 높이 0~100% 기준 반지름(guide)을 부분 높이(rings 고리)에 맞춰 줄인다. 그 위 고리는 맨 위 값.
+export function squeeze(full, rings) {
+  const h = ringY(rings - 1);
+  return Float32Array.from({ length: RINGS }, (_, i) => radiusAt(full, (Math.min(ringY(i), h) / h) * HEIGHT));
+}
 
 export function measure(radii) {
   let body = 0;
@@ -119,7 +171,8 @@ function shapeTest(rule, guide, gm) {
       for (let i = 0; i < RINGS; i++) sq += (radii[i] - guide[i]) ** 2;
       if (Math.sqrt(sq / RINGS) / HEIGHT <= tol) return PASS;
       let worst = null;
-      for (const [name, from, to] of OUTLINE_REGIONS) {
+      for (const [k, [region, from, to]] of OUTLINE_REGIONS.entries()) {
+        const name = rule.regions?.[k] ?? region;
         let sum = 0;
         let n = 0;
         for (let i = 0; i < RINGS; i++) {
@@ -187,7 +240,9 @@ function holeTests(spec) {
 
 // 조건 목록: 모양·구멍·무늬마다 한 줄. 줄 이름(label)은 레벨 데이터의 요약 문장이고,
 // 판정(test)은 그 줄에 속한 세부 조건을 모두 본다.
+// 부분이 있는 레벨은 부분마다 조건을 만들고, 줄마다 어느 부분인지(part) 적어 둔다.
 export function buildChecks(goal) {
+  if (goal.parts) return goal.parts.flatMap((part, i) => buildChecks(part).map((c) => ({ ...c, part: i })));
   const guide = guideRadii(goal);
   const gm = measure(guide);
   const checks = [];
@@ -209,8 +264,13 @@ export function buildChecks(goal) {
   return checks;
 }
 
-export function judge(checks, radii, holes, patterns = []) {
+// parts: 부분이 있는 레벨이면 부분마다 { radii, rings }. 부분의 조건은 그 부분의 모양으로 판정한다.
+export function judge(checks, radii, holes, patterns = [], parts = []) {
   const ctx = { radii, holes, patterns, m: measure(radii) };
-  const results = checks.map((c) => c.test(ctx));
+  const partCtx = parts.map((p) => {
+    const r = stretch(p.radii, p.rings);
+    return { radii: r, holes: [], patterns: [], m: measure(r) };
+  });
+  const results = checks.map((c) => c.test(c.part == null ? ctx : partCtx[c.part]));
   return { pass: results.every((r) => r.ok !== false), results };
 }

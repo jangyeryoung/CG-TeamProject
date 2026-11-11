@@ -24,7 +24,8 @@ function solveHoles(goal, radii) {
   return holes;
 }
 
-for (const goal of LEVELS) {
+// 부분(받침 기둥 + 접시)이 있는 레벨은 아래에서 따로 시험한다.
+for (const goal of LEVELS.filter((g) => !g.parts)) {
   const solution = (r) => [r, solveHoles(goal, r), goal.patterns?.none ? [] : [STROKE]];
 
   test(`${goal.id}: 레벨 이름·설명과 조건 줄(모양·구멍·무늬마다 한 줄, 요약 문장)`, () => {
@@ -98,6 +99,84 @@ for (const goal of LEVELS) {
     assert.ok(res.pass, JSON.stringify(res.results.map((x) => x.hint)));
   });
 }
+
+for (const goal of LEVELS.filter((g) => g.parts)) {
+  // 부분마다 목표 모양(부분 높이에 맞춘 guide)
+  const targets = () => goal.parts.map((p) => ({ radii: J.squeeze(J.guideRadii(p), p.rings), rings: p.rings }));
+  const run = (parts) => J.judge(J.buildChecks(goal), parts.at(-1).radii, [], [], parts);
+
+  test(`${goal.id}: 부분마다 이름·설명·쌓을 높이와 조건 한 줄`, () => {
+    assert.ok(goal.name && goal.description && goal.intro.length > 0);
+    const checks = J.buildChecks(goal);
+    assert.deepEqual(checks.map((c) => c.label), goal.parts.map((p) => p.shapeText));
+    assert.deepEqual(checks.map((c) => c.part), goal.parts.map((_, i) => i));
+    for (const p of goal.parts) {
+      assert.ok(p.name && p.description);
+      assert.ok(p.rings <= P.RINGS && (p.rings - P.BASE_RINGS) % P.STACK_RINGS === 0, `${p.name}: 쌓기로 닿을 수 있는 높이`);
+      assert.ok(J.guideRadii(p).every((v) => v >= P.R_MIN && v <= P.R_MAX));
+    }
+  });
+
+  test(`${goal.id}: 부분마다 목표 모양이면 통과, 처음 원통이면 실패`, () => {
+    assert.ok(run(targets()).pass);
+    const init = goal.parts.map((p) => ({ radii: P.createInitialRadii(), rings: p.rings }));
+    assert.equal(run(init).pass, false);
+  });
+
+  test(`${goal.id}: 한 부분만 틀리면 그 부분 줄만 실패하고 그 부분 이름으로 안내`, () => {
+    const parts = targets();
+    parts[1] = { ...parts[1], radii: P.createInitialRadii() };
+    const { results } = run(parts);
+    assert.equal(results[0].ok, true);
+    assert.equal(results[1].ok, false);
+    assert.match(results[1].hint, /접시/);
+  });
+
+  test(`${goal.id}: 부분마다 브러시 조작만으로 목표 모양에 도달 가능(탐욕 시뮬레이션)`, () => {
+    const made = targets().map(({ radii: guide, rings }) => {
+      let r = P.createInitialRadii();
+      const out = new Float32Array(P.RINGS);
+      for (let ops = 0; ops < 40; ops++) {
+        let worst = 0;
+        let wi = 0;
+        for (let i = 1; i < rings; i++) {
+          if (Math.abs(guide[i] - r[i]) > Math.abs(worst)) {
+            worst = guide[i] - r[i];
+            wi = i;
+          }
+        }
+        if (Math.abs(worst) < 0.02) break;
+        P.deformProfile(r, [], P.ringY(wi), worst * 0.8, out, rings);
+        r = out.slice();
+      }
+      return { radii: r, rings };
+    });
+    const res = run(made);
+    assert.ok(res.pass, JSON.stringify(res.results.map((x) => x.hint)));
+  });
+}
+
+test('부분을 합친 단면: 고리 수, 이음 고리는 평균, 다시 나누면 이음 고리 밖은 그대로', () => {
+  const parts = [{ rings: 40 }, { rings: 24 }];
+  const a = new Float32Array(P.RINGS).fill(0.5);
+  const b = new Float32Array(P.RINGS).fill(1.0);
+  const m = J.mergeParts(parts, [a, b]);
+  assert.equal(J.mergedRings(parts), 63);
+  assert.equal(m[38], 0.5);
+  assert.equal(m[39], 0.75);
+  assert.equal(m[40], 1.0);
+  const [sa, sb] = J.splitParts(parts, m);
+  assert.equal(sa[38], 0.5);
+  assert.equal(sa[39], 0.75);
+  assert.equal(sb[0], 0.75);
+  assert.equal(sb[23], 1.0);
+});
+
+test('부분 높이로 줄인 반지름을 다시 늘리면 원래와 거의 같다', () => {
+  const g = J.guideRadii({ guide: [0.9, 0.7, 0.5, 0.45, 0.4, 0.4, 0.42, 0.5, 0.7, 1, 1.2] });
+  const back = J.stretch(J.squeeze(g, 24), 24);
+  assert.ok(g.every((v, i) => Math.abs(v - back[i]) < 0.02));
+});
 
 test('허용 오차 경계: 레벨 1 모양 줄 — 입구 비율 0.74 통과, 0.77 은 좁혀, 0.43 은 넓혀', () => {
   const checks = J.buildChecks(LEVELS[0]);

@@ -24,11 +24,13 @@ import {
   HOLE_SIZES,
   MAX_HOLES,
   HEIGHT,
+  FLOOR,
   holeSlots,
+  radiusAt,
 } from './pottery.js';
 import { PatternTexture, appendPoint, splitStroke } from './patterns.js';
 import { LEVELS, STORY, ENDING } from './goals.js';
-import { buildChecks, judge, guideRadii } from './judge.js';
+import { buildChecks, judge, guideRadii, squeeze, mergeParts, splitParts, mergedRings } from './judge.js';
 import { step, linesOf, IdleTimer } from './flow.js';
 
 const GAME_TITLE = '선사시대 토기 공방';
@@ -38,6 +40,7 @@ const HINTS = {
   hole: { title: '구멍 도구', text: '구멍 낼 곳을 누른 채 위치를 맞추고, 손을 떼면 구멍이 뚫려요.' },
   pattern: { title: '무늬 도구', text: '도자기 겉면을 손가락으로 그어 무늬를 새겨요. 도구 옆에서 무늬 모양을 고를 수 있어요.' },
   smooth: { title: '다듬기 도구', text: '각지게 튀어나온 곳을 손가락으로 문지르면 매끈해져요. ' },
+  join: { title: '붙이기', text: '접시를 아래로 끌어 내려 받침 기둥 위에 붙여요.' },
   zoom: { title: '확대·축소 도구', text: '두 손가락을 벌리거나 오므려서 크게 또는 작게 볼 수 있어요. 도구 옆 막대로도 조절해요.' },
 };
 const ORBIT_HINT = '빈 곳을 끌거나 아래 화살표 버튼을 누르면 도자기를 돌려 볼 수 있어요.';
@@ -52,6 +55,9 @@ const MESSAGES = {
   holes: '구멍끼리 붙지 않도록 여기까지만 바꿀 수 있어요.',
   reset: '처음 모양으로 돌아왔어요. 되돌리기로 취소할 수 있어요.',
   notBuilt: '토기를 끝까지 쌓아야 다음 단계로 갈 수 있어요. 쌓기를 눌러 주세요.',
+  partNotBuilt: (name) => `${name}도 끝까지 쌓아야 다음 단계로 갈 수 있어요.`,
+  notJoined: '접시를 받침 기둥 위에 붙여야 완성할 수 있어요. 아래로 끌어 내려 주세요.',
+  joined: '접시와 받침 기둥이 하나로 붙었어요!',
   hardened: '아래쪽은 이미 굳어서 잡을 수 없어요. 최근에 쌓은 위쪽을 잡아 주세요.',
 };
 const HISTORY_LIMIT = 50;
@@ -59,12 +65,17 @@ const EDGE_INSIDE_PX = 44; // 윤곽 안쪽으로 이만큼(화면 px)까지 눌
 const EDGE_OUTSIDE_PX = 28; // 윤곽 바깥쪽 허용 폭(손가락 하나 폭)
 const SMOOTH_STEP_PX = 6; // 다듬기: 손가락이 이만큼(화면 px) 움직일 때마다 한 번 다듬는다
 const SMOOTH_MAX_STEPS = 4; // 한 프레임에 다듬는 최대 횟수
+const JOIN_LIFT = 0.35; // 붙이기 단계 처음에 접시가 받침 기둥 위로 떠 있는 높이
+const JOIN_SNAP = 0.06; // 접시가 이만큼 가까워지면 붙는다
 
 const stage = new Stage(document.querySelector('#app'));
 const patternTex = new PatternTexture();
 const pottery = new PotteryView(patternTex);
 const marks = new SurfaceMarks();
-stage.scene.add(pottery.group, marks.group);
+// 부분이 있는 레벨(제기형 토기)에서 먼저 빚은 아래 부분(받침 기둥). 붙이기 단계부터 보인다.
+const standView = new PotteryView(new PatternTexture());
+standView.group.visible = false;
+stage.scene.add(pottery.group, standView.group, marks.group);
 const canvas = stage.renderer.domElement;
 
 const state = {
@@ -74,6 +85,13 @@ const state = {
   patterns: [],
   tool: 'shape',
   phase: 'shape', // 제작 단계: 'shape'(모양·쌓기) → 'smooth'(다듬기) → 'decorate'(구멍·무늬, 레벨에 필요할 때만)
+  // 부분이 있는 레벨: 'shape'(두 부분을 오가며 빚기) → 'join'(붙이기) → 'smooth'(붙인 토기 다듬기)
+  step: 0, // phases() 안에서 지금 단계 번호
+  part: 0, // 지금 빚는 부분 번호(부분이 없는 레벨은 0)
+  parts: [], // 빚던 부분 { radii, built } — 지금 빚는 부분은 radii·built 에 있다
+  lift: 0, // 붙이기: 접시가 받침 기둥 위로 떠 있는 높이
+  joined: false,
+  merged: false, // 다듬기 단계: radii 가 두 부분을 이어 붙인 한 단면(judge.js mergeParts)
   holeSize: 'medium',
   patternKind: 'free',
   level: 0,
@@ -96,7 +114,57 @@ function pushHistory(prev) {
 
 // 지금 모양으로 계산한 판정. 힌트의 체크 표시가 토기를 바꿀 때마다 따라 바뀐다.
 function liveResult() {
-  return judge(state.checks, state.radii, state.holes, state.patterns);
+  const parts = LEVELS[state.level].parts?.map((p, i) => ({ radii: partRadii()[i], rings: p.rings }));
+  return judge(state.checks, state.radii, state.holes, state.patterns, parts);
+}
+
+// 부분마다 지금 반지름(부분이 있는 레벨만)
+function partRadii() {
+  const parts = LEVELS[state.level].parts;
+  if (state.merged) return splitParts(parts, state.radii);
+  return parts.map((_, i) => (i === state.part ? state.radii : (state.parts[i]?.radii ?? createInitialRadii())));
+}
+
+// 힌트에는 모양 단계에서 지금 빚는 부분의 조건만 보인다(붙인 뒤와 부분이 없는 레벨은 모두).
+const shownCheck = (c) => c.part == null || state.phase !== 'shape' || c.part === state.part;
+
+function hintLive() {
+  const live = liveResult();
+  return { ...live, results: live.results.filter((_, i) => shownCheck(state.checks[i])) };
+}
+
+// 지금 부분을 쌓을 수 있는 고리 수
+function maxBuilt() {
+  return LEVELS[state.level].parts?.[state.part].rings ?? RINGS;
+}
+
+// 붙이기 단계 힌트 그림: 부분들을 아래부터 이어 붙인 단면을 온 높이(HEIGHT)에 맞춰 줄인다.
+function joinedProfile(list) {
+  const hs = list.map((p) => topY(p.rings));
+  const total = hs.reduce((a, b) => a + b);
+  return Float32Array.from({ length: RINGS }, (_, i) => {
+    let y = (i / (RINGS - 1)) * total;
+    let k = 0;
+    while (k < list.length - 1 && y > hs[k]) y -= hs[k++];
+    return radiusAt(list[k].radii, y);
+  });
+}
+
+// 힌트의 단면 그림: 모양 단계면 지금 부분의 점선 모양(부분 높이에 맞춤), 붙이기·다듬기 단계면 이어 붙인 모양.
+function chartState() {
+  const level = LEVELS[state.level];
+  if (!level.parts) return { radii: state.radii, built: state.built, maxBuilt: RINGS };
+  const guides = level.parts.map((p) => ({ radii: squeeze(guideRadii(p), p.rings), rings: p.rings }));
+  if (state.phase === 'shape') return { radii: state.radii, built: state.built, maxBuilt: maxBuilt(), guide: guides[state.part].radii };
+  const made = partRadii().map((radii, i) => ({ radii, rings: level.parts[i].rings }));
+  return { radii: joinedProfile(made), built: RINGS, maxBuilt: RINGS, guide: joinedProfile(guides) };
+}
+
+// 토기 메시를 다시 그린다. 붙인 뒤에는 합친 단면을 메시 하나로 그려 이음매에 선이 생기지 않게 하고,
+// 안쪽 바닥은 접시 바닥 높이에 둔다(그 아래 기둥은 속이 찬 것으로 그린다).
+function drawPot(patterns) {
+  const floorY = state.merged ? topY(LEVELS[state.level].parts[0].rings) + FLOOR : FLOOR;
+  pottery.update(state.radii, state.built, state.holes, patterns, floorY);
 }
 
 function canUndo() {
@@ -104,8 +172,8 @@ function canUndo() {
 }
 
 function changed() {
-  pottery.update(state.radii, state.built, state.holes, state.patterns);
-  ui.update({ radii: state.radii, built: state.built, holes: state.holes, canUndo: canUndo(), live: liveResult() });
+  drawPot(state.patterns);
+  ui.update({ ...chartState(), holes: state.holes, canUndo: canUndo(), live: hintLive() });
   updateSlots();
 }
 
@@ -138,15 +206,75 @@ function startLevel(index) {
   state.built = BASE_RINGS;
   state.holes = [];
   state.patterns = [];
+  state.part = 0;
+  state.parts = [];
+  state.joined = false;
+  state.merged = false;
   history.length = 0;
   ui.hideResult();
-  pottery.setFoot(level.foot ?? null);
-  stage.setGround(level.foot?.height ?? 0);
+  standView.group.visible = false;
+  pottery.group.position.y = 0;
   stage.setAutoRotate(false);
-  ui.update({ goal: level, goalIndex: index, goalCount: LEVELS.length, checks: state.checks, guide: guideRadii(level), hintOpen: false });
-  changed();
-  setPhase('shape');
+  ui.update({
+    goalIndex: index,
+    goalCount: LEVELS.length,
+    hintOpen: false,
+    part: 0,
+    partNames: level.parts?.map((p) => p.name) ?? null,
+    ...(level.parts ? {} : { guide: guideRadii(level) }),
+  });
+  setPhase(0);
   resize(); // 안내 글 높이까지 반영한 빈 영역으로 3D 화면을 맞춘다.
+}
+
+// 제목 카드와 힌트 조건: 부분을 빚는 중이면 그 부분의 설명과 조건만 보인다.
+function showGoal() {
+  const level = LEVELS[state.level];
+  const part = state.phase === 'shape' ? level.parts?.[state.part] : null;
+  ui.update({ goal: part ? { ...level, description: part.description } : level, checks: state.checks.filter(shownCheck) });
+}
+
+// 모양 단계에서 빚을 부분을 바꾼다. 빚던 부분은 그대로 두었다가 다시 고르면 이어서 빚는다(처음 고르면 원통).
+// 되돌리기는 지금 부분에서 한 작업까지만 된다.
+function switchPart(part) {
+  if (part === state.part) return;
+  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+  const next = state.parts[part];
+  state.part = part;
+  state.radii = next ? next.radii.slice() : createInitialRadii();
+  state.built = next?.built ?? BASE_RINGS;
+  phaseStart = history.length;
+  ui.update({ part });
+  showGoal();
+  changed();
+}
+
+// 붙이기: 받침 기둥을 보이고, 접시(위 부분)를 지금 토기로 불러 그 위에 띄운다.
+function startJoin() {
+  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+  state.part = state.parts.length - 1;
+  state.radii = state.parts[state.part].radii.slice();
+  state.built = state.parts[state.part].built;
+  standView.update(state.parts[0].radii, state.parts[0].built, []);
+  standView.group.visible = true;
+  state.lift = JOIN_LIFT;
+  state.joined = false;
+  placeDish();
+}
+
+function placeDish() {
+  pottery.group.position.y = topY(state.parts[0].built) + state.lift;
+}
+
+// 붙인 토기 다듬기: 두 부분을 한 단면으로 합쳐 이음매까지 한 번에 다듬는다.
+function startMerge() {
+  const parts = LEVELS[state.level].parts;
+  state.parts[state.part] = { radii: state.radii.slice(), built: state.built };
+  state.radii = mergeParts(parts, state.parts.map((p) => p.radii));
+  state.built = mergedRings(parts);
+  state.merged = true;
+  standView.group.visible = false; // 붙인 토기는 pottery 한 메시로 그린다(drawPot)
+  pottery.group.position.y = 0;
 }
 
 // ── 제작 단계 ─────────────────────────────────────────────────
@@ -160,34 +288,52 @@ function decorTools(level) {
 
 function phaseTools(phase) {
   if (phase === 'decorate') return decorTools(LEVELS[state.level]);
-  return [phase]; // 'shape' | 'smooth' 은 같은 이름의 도구 하나
+  return [phase]; // 'shape' | 'smooth' | 'join' 은 같은 이름의 도구 하나
 }
 
+// 단계 목록. 부분이 있는 레벨은 모양(두 부분을 오가며) → 붙이기 → 다듬기.
 function phases() {
-  return ['shape', 'smooth', ...(decorTools(LEVELS[state.level]).length ? ['decorate'] : [])];
+  const level = LEVELS[state.level];
+  if (level.parts) return ['shape', 'join', 'smooth'];
+  return ['shape', 'smooth', ...(decorTools(level).length ? ['decorate'] : [])];
 }
 
 // 단계를 바꾸면 그 단계의 도구(+확대·축소)만 보이고, 되돌리기는 이 단계에서 한 작업까지만 된다.
-function setPhase(phase) {
+function setPhase(i) {
   const list = phases();
+  const phase = list[i];
+  state.step = i;
   state.phase = phase;
+  if (phase === 'join') startJoin();
+  if (phase === 'smooth' && LEVELS[state.level].parts) startMerge();
   phaseStart = history.length;
   const tools = phaseTools(phase);
+  showGoal();
+  changed();
   // 도구 목록과 고른 도구를 함께 넘겨 배치가 사라진 도구를 기준으로 계산되지 않게 한다.
-  ui.update({ phase, tools: [...tools, 'zoom'], tool: tools[0], lastPhase: phase === list.at(-1), canUndo: canUndo() });
+  ui.update({ phase, tools: [...tools, 'zoom'], tool: tools[0], lastPhase: i === list.length - 1 });
   setTool(tools[0]);
 }
 
-// 오른쪽 아래 버튼: 다음 단계로, 마지막 단계면 완성. 모양 단계는 끝까지 쌓아야 넘어간다.
+// 오른쪽 아래 버튼: 다음 단계로, 마지막 단계면 완성. 모양 단계는 (모든 부분을) 끝까지 쌓아야, 붙이기 단계는 붙여야 넘어간다.
 function nextPhase() {
-  if (state.phase === 'shape' && state.built < RINGS) {
+  if (state.phase === 'shape' && state.built < maxBuilt()) {
     ui.toast(MESSAGES.notBuilt);
     return;
   }
-  const list = phases();
-  const i = list.indexOf(state.phase);
-  if (i === list.length - 1) finish();
-  else setPhase(list[i + 1]);
+  const parts = LEVELS[state.level].parts;
+  const left = state.phase === 'shape' && parts ? parts.findIndex((p, i) => i !== state.part && (state.parts[i]?.built ?? BASE_RINGS) < p.rings) : -1;
+  if (left >= 0) {
+    switchPart(left); // 덜 쌓은 부분으로 옮겨 준다
+    ui.toast(MESSAGES.partNotBuilt(parts[left].name));
+    return;
+  }
+  if (state.phase === 'join' && !state.joined) {
+    ui.toast(MESSAGES.notJoined);
+    return;
+  }
+  if (state.step === phases().length - 1) finish();
+  else setPhase(state.step + 1);
 }
 
 // 마지막 단계를 마치면 결과창을 띄우고 토기를 천천히 돌린다. 결과창에서는 토기를 고칠 수 없다(재시작만).
@@ -265,7 +411,8 @@ function handleAction(id, value) {
     state.holeSize = id.slice(5);
     ui.update({ holeSize: state.holeSize });
     updateSlots();
-  } else if (id.startsWith('pattern:')) {
+  } else if (id.startsWith('part:')) switchPart(Number(id.slice(5)));
+  else if (id.startsWith('pattern:')) {
     state.patternKind = id.slice(8);
     ui.update({ patternKind: state.patternKind });
   } else if (id === 'undo' && canUndo()) {
@@ -279,10 +426,10 @@ function handleAction(id, value) {
     state.patterns = [];
     changed();
     ui.toast(MESSAGES.reset);
-  } else if (id === 'stack' && state.phase === 'shape' && state.built < RINGS) {
+  } else if (id === 'stack' && state.phase === 'shape' && state.built < maxBuilt()) {
     // 지금 입구 그대로 위로 한 층 올린다. 아래 층들은 그대로 두고 조작할 수 있는 부분만 늘어난다.
     pushHistory(snapshot());
-    state.built = Math.min(state.built + STACK_RINGS, RINGS);
+    state.built = Math.min(state.built + STACK_RINGS, maxBuilt());
     changed();
   } else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
   else if (id === 'next') nextPhase();
@@ -350,9 +497,9 @@ function applyDeform(o) {
   const s = dragCoord(o, o.x);
   if (s === null) return;
   const limited = deformProfile(o.base, state.holes, o.yGrab, o.side * (s - o.s0), state.radii, state.built, o.soft);
-  pottery.update(state.radii, state.built, state.holes);
+  drawPot();
   marks.showArea(state.radii, o.weights, state.built);
-  ui.update({ radii: state.radii, live: liveResult() });
+  ui.update({ ...chartState(), live: hintLive() });
   if (limited && limited !== o.limited) ui.toast(MESSAGES[limited]);
   o.limited = limited;
 }
@@ -437,8 +584,8 @@ function smoothAt(o) {
   let limited = null;
   for (let k = 0; k < steps; k++) limited = smoothProfile(state.radii, state.holes, wall.y, state.built) ?? limited;
   if (steps) {
-    pottery.update(state.radii, state.built, state.holes);
-    ui.update({ radii: state.radii, live: liveResult() });
+    drawPot();
+    ui.update({ ...chartState(), live: hintLive() });
   }
   if (limited && !o.limited) ui.toast(MESSAGES[limited]);
   o.limited = limited;
@@ -447,6 +594,19 @@ function smoothAt(o) {
 
 function showSmoothArea(y) {
   marks.showArea(state.radii, deformWeights(y, state.built, null, SMOOTH_SIGMA), state.built);
+}
+
+// 붙이기: 손가락을 내린 만큼 접시를 내린다(올리면 처음 높이까지 다시 뜬다). 충분히 가까워지면 붙는다.
+function dragJoin(o, y) {
+  if (state.joined) return;
+  state.lift = THREE.MathUtils.clamp(state.lift - (y - o.lastY) * stage.worldPerPixel(), 0, JOIN_LIFT);
+  o.lastY = y;
+  if (state.lift < JOIN_SNAP) {
+    state.lift = 0;
+    state.joined = true;
+    ui.toast(MESSAGES.joined);
+  }
+  placeDish();
 }
 
 function finishSmooth(o) {
@@ -509,6 +669,7 @@ canvas.addEventListener('pointerdown', (e) => {
       op = { kind: 'smooth', base: state.radii.slice(), x, y, lastX: null, lastY: null, travel: 0, limited: null, pending: false };
       smoothAt(op);
     }
+    if (!op && state.tool === 'join' && !state.joined) op = { kind: 'join', lastY: y };
     if (!op && state.tool === 'zoom') op = { kind: 'pinch', mode: 'orbit', pointers: new Map([[e.pointerId, { x, y }]]) };
     op ??= { kind: 'orbit', lastX: x, lastY: y };
   }
@@ -536,6 +697,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (e.pointerId !== op.id) return;
   if (op.kind === 'ui') ui.pointerMove(x, y);
+  else if (op.kind === 'join') dragJoin(op, y);
   else if (op.kind === 'orbit') {
     stage.rotateBy(x - op.lastX, y - op.lastY);
     op.lastX = x;
