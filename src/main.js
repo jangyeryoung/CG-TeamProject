@@ -32,6 +32,7 @@ import { LEVELS, STORY, ENDING } from './goals.js';
 import { buildChecks, judge, guideRadii } from './judge.js';
 import { squeeze, mergeParts, splitParts, mergedRings, joinedProfile } from './parts.js';
 import { step, linesOf, IdleTimer } from './flow.js';
+import { Campfire, stepFire, HEAT_START, FIRE_GOAL_S } from './fire.js';
 
 const GAME_TITLE = '선사시대 토기 공방';
 
@@ -41,6 +42,7 @@ const HINTS = {
   pattern: { title: '무늬 도구', text: '도자기 겉면을 손가락으로 그어 무늬를 새겨요. 도구 옆에서 무늬 모양을 고를 수 있어요.' },
   smooth: { title: '다듬기 도구', text: '각지게 튀어나온 곳을 손가락으로 문지르면 매끈해져요. ' },
   join: { title: '붙이기', text: '접시를 아래로 끌어 내려 받침 기둥 위에 붙여요.' },
+  fire: { title: '굽기', text: `모닥불을 누르고 있으면 불이 세지고, 손을 떼면 조금씩 약해져요. 불 세기 막대를 '알맞아요' 칸에 ${FIRE_GOAL_S}초 동안 맞추면 다 구워져요.` },
   zoom: { title: '확대·축소 도구', text: '두 손가락을 벌리거나 오므려서 크게 또는 작게 볼 수 있어요. 도구 옆 막대로도 조절해요.' },
 };
 const ORBIT_HINT = '빈 곳을 끌거나 아래 화살표 버튼을 누르면 도자기를 돌려 볼 수 있어요.';
@@ -75,7 +77,8 @@ const marks = new SurfaceMarks();
 // 부분이 있는 레벨(제기형 토기)에서 먼저 빚은 아래 부분(받침 기둥). 붙이기 단계부터 보인다.
 const standView = new PotteryView(new PatternTexture());
 standView.group.visible = false;
-stage.scene.add(pottery.group, standView.group, marks.group);
+const campfire = new Campfire(); // 굽기 단계에만 보인다
+stage.scene.add(pottery.group, standView.group, marks.group, campfire.group);
 const canvas = stage.renderer.domElement;
 
 const state = {
@@ -92,6 +95,7 @@ const state = {
   lift: 0, // 붙이기: 접시가 받침 기둥 위로 떠 있는 높이
   joined: false,
   merged: false, // 다듬기 단계: radii 가 두 부분을 이어 붙인 한 단면(judge.js mergeParts)
+  fire: null, // 굽기 단계: { heat(불 세기 0~1), baked(알맞은 불에 있었던 초) }
   holeSize: 'medium',
   patternKind: 'free',
   level: 0,
@@ -220,6 +224,9 @@ function startLevel(index) {
   ui.hideResult();
   standView.group.visible = false;
   pottery.group.position.y = 0;
+  campfire.reset(pottery.mesh.material);
+  stage.showShelf(false);
+  state.fire = null;
   stage.setAutoRotate(false);
   ui.update({
     goalIndex: index,
@@ -290,8 +297,16 @@ function startMerge() {
   pottery.group.position.y = 0;
 }
 
+// 굽기: 물레 받침을 치우고 토기 아래에 모닥불을 피운다.
+function startFire() {
+  state.fire = { heat: HEAT_START, baked: 0 };
+  campfire.group.visible = true;
+  stage.showWheel(false);
+  ui.update({ fire: state.fire });
+}
+
 // ── 제작 단계 ─────────────────────────────────────────────────
-// 모양+쌓기 → 다듬기 → 구멍·무늬 → 완성. 꾸미기 단계에는 레벨 조건에 있는 도구만 두고, 하나도 없으면 건너뛴다.
+// 모양+쌓기 → 다듬기 → 구멍·무늬 → 굽기 → 완성. 꾸미기 단계에는 레벨 조건에 있는 도구만 두고, 하나도 없으면 건너뛴다.
 function decorTools(level) {
   const tools = [];
   if (level.holes) tools.push('hole');
@@ -301,14 +316,14 @@ function decorTools(level) {
 
 function phaseTools(phase) {
   if (phase === 'decorate') return decorTools(LEVELS[state.level]);
-  return [phase]; // 'shape' | 'smooth' | 'join' 은 같은 이름의 도구 하나
+  return [phase]; // 'shape' | 'smooth' | 'join' | 'fire' 는 같은 이름의 도구 하나
 }
 
-// 단계 목록. 부분이 있는 레벨은 모양(두 부분을 오가며) → 붙이기 → 다듬기.
+// 단계 목록. 부분이 있는 레벨은 모양(두 부분을 오가며) → 붙이기 → 다듬기. 모든 레벨의 마지막은 굽기.
 function phases() {
   const level = LEVELS[state.level];
-  if (level.parts) return ['shape', 'join', 'smooth'];
-  return ['shape', 'smooth', ...(decorTools(level).length ? ['decorate'] : [])];
+  if (level.parts) return ['shape', 'join', 'smooth', 'fire'];
+  return ['shape', 'smooth', ...(decorTools(level).length ? ['decorate'] : []), 'fire'];
 }
 
 // 단계를 바꾸면 그 단계의 도구(+확대·축소)만 보이고, 되돌리기는 이 단계에서 한 작업까지만 된다.
@@ -319,12 +334,14 @@ function setPhase(i) {
   state.phase = phase;
   if (phase === 'join') startJoin();
   if (phase === 'smooth' && LEVELS[state.level].parts) startMerge();
+  if (phase === 'fire') startFire();
   phaseStart = history.length;
   const tools = phaseTools(phase);
   showGoal();
   changed();
   // 도구 목록과 고른 도구를 함께 넘겨 배치가 사라진 도구를 기준으로 계산되지 않게 한다.
-  ui.update({ phase, tools: [...tools, 'zoom'], tool: tools[0], lastPhase: i === list.length - 1 });
+  // 굽기 단계는 모닥불만 누르면 되므로 확대·축소 도구를 두지 않는다.
+  ui.update({ phase, tools: phase === 'fire' ? tools : [...tools, 'zoom'], tool: tools[0], lastPhase: i === list.length - 1 });
   setTool(tools[0]);
 }
 
@@ -353,6 +370,10 @@ function nextPhase() {
 function finish() {
   const { pass, results } = liveResult();
   flow = step(flow, { type: 'submit', pass }, content);
+  // 결과창은 따로 된 장면: 모닥불을 치우고 공방의 완성품 선반 위에 구운 토기를 올린다(구운 빛깔은 남긴다).
+  campfire.group.visible = false;
+  pottery.mesh.material.emissive.setRGB(0, 0, 0);
+  stage.showShelf(true);
   ui.showResult({ pass, checks: state.checks, results });
   resize();
   stage.setAutoRotate(true);
@@ -660,6 +681,8 @@ canvas.addEventListener('pointerdown', (e) => {
     stage.finishTween();
     const hit = state.tool === 'hole' || state.tool === 'pattern' || state.tool === 'smooth' ? stage.pick(x, y, pottery.mesh) : null;
     op = state.tool === 'shape' ? tryStartDeform(x, y) : null;
+    // 굽기: 모닥불을 누르고 있는 동안 불이 세진다(프레임마다 updateFire 가 op 를 본다).
+    if (!op && state.tool === 'fire' && stage.pick(x, y, campfire.hitArea)) op = { kind: 'fire' };
     if (!op && hit && state.tool === 'hole') {
       op = { kind: 'hole', x, y, pending: false };
       previewHole(op, x, y);
@@ -803,6 +826,15 @@ function showGrabArea(grab) {
   else marks.showArea(state.radii, deformWeights(y, state.built, softness(state.built)), state.built);
 }
 
+// 굽기: 프레임마다 불 세기와 구운 시간을 바꾼다. 다 구워지면 완성한다(finish 가 모닥불을 치운다).
+function updateFire(now, dt) {
+  if (!campfire.group.visible) return;
+  state.fire = stepFire(state.fire, op?.kind === 'fire', dt);
+  campfire.update(now, state.fire, pottery.mesh.material);
+  ui.update({ fire: state.fire });
+  if (state.fire.baked >= FIRE_GOAL_S) finish();
+}
+
 // ── 시작 ──────────────────────────────────────────────────────
 function resize() {
   // 화면이 바뀌면 카메라 기준이 달라지므로 진행 중인 작업을 먼저 끝낸다(변형은 확정, 구멍·무늬는 취소).
@@ -820,7 +852,10 @@ loadDisplayFont().then(() => {
 
 showFlowText(); // 시작화면
 
+let lastFrame = 0;
 stage.renderer.setAnimationLoop((now) => {
+  const dt = Math.min(now - lastFrame, 100) / 1000; // 탭이 멈췄다 돌아와도 한 번에 크게 바뀌지 않게
+  lastFrame = now;
   if (op?.pending) {
     op.pending = false;
     if (op.kind === 'deform') applyDeform(op);
@@ -829,6 +864,7 @@ stage.renderer.setAnimationLoop((now) => {
     else if (op.kind === 'smooth') smoothAt(op);
   }
   if (!op && hover) updateHover();
+  updateFire(now, dt);
   checkIdle(now);
   stage.update(now);
   ui.frame(now);

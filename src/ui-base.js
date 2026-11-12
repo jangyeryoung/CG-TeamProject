@@ -249,6 +249,20 @@ export const ICONS = {
     ctx.stroke();
     arrowHead(ctx, cx + .42 * size, cy + .2 * size, Math.PI / 2, size * .12);
   },
+  // 굽기: 엇갈린 장작 위의 불꽃
+  fire(ctx, cx, cy, size) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - .4 * size);
+    ctx.bezierCurveTo(cx + .34 * size, cy - .08 * size, cx + .3 * size, cy + .24 * size, cx, cy + .24 * size);
+    ctx.bezierCurveTo(cx - .3 * size, cy + .24 * size, cx - .34 * size, cy - .08 * size, cx, cy - .4 * size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - .38 * size, cy + .42 * size);
+    ctx.lineTo(cx + .38 * size, cy + .3 * size);
+    ctx.moveTo(cx - .38 * size, cy + .3 * size);
+    ctx.lineTo(cx + .38 * size, cy + .42 * size);
+    ctx.stroke();
+  },
   // 다음 단계: 오른쪽 화살표
   next(ctx, cx, cy, size) {
     ctx.beginPath();
