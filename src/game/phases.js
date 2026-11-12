@@ -34,8 +34,6 @@ export function startLevel(index) {
   state.fire = null;
   stage.setAutoRotate(false);
   ui.update({
-    goalIndex: index,
-    goalCount: LEVELS.length,
     hintOpen: false,
     part: 0,
     partNames: level.parts?.map((p) => p.name) ?? null,

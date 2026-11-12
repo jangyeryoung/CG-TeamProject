@@ -146,10 +146,19 @@ for (const goal of LEVELS.filter((g) => g.parts)) {
   });
 }
 
-test('허용 오차 경계: 레벨 1 모양 줄 — 입구 비율 0.74 통과, 0.77 은 좁혀, 0.43 은 넓혀', () => {
-  const checks = J.buildChecks(LEVELS[0]);
+test('허용 오차 경계: 특징 모양 줄 — 입구 비율 0.74 통과, 0.77 은 좁혀, 0.43 은 넓혀', () => {
+  const goal = {
+    guide: [0.5, 0.66, 0.78, 0.85, 0.86, 0.82, 0.72, 0.56, 0.45, 0.44, 0.52],
+    shapeText: '몸통이 둥글고 목이 잘록해요',
+    shape: [
+      { feature: 'mouthRatio', target: 0.6, tolerance: 0.15 },
+      { feature: 'neckRatio', target: 0.5, tolerance: 0.15 },
+      { feature: 'bodyWidth', target: 0.86, tolerance: 0.18 },
+    ],
+  };
+  const checks = J.buildChecks(goal);
   const shape = checks[0];
-  const base = J.guideRadii(LEVELS[0]);
+  const base = J.guideRadii(goal);
   const body = J.measure(base).body;
   const at = (ratio) => {
     const r = base.slice();
