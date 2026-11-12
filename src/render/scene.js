@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { HEIGHT } from './pottery.js';
+import { HEIGHT } from '../core/pottery.js';
+import { createLights } from './lighting.js';
+import { createWheel, createShelf } from './props.js';
 
-// 렌더러·카메라·조명·물레 받침. 카메라는 도자기 축을 도는 궤도 카메라이며
+// 렌더러·카메라·배경. 조명은 lighting.js, 물레·선반은 props.js. 카메라는 도자기 축을 도는 궤도 카메라이며
 // 도구에 따라 거리만 바꿔 확대한다(도자기 자체의 크기는 바꾸지 않는다).
 
 const FOV = 34;
@@ -69,31 +71,6 @@ function loadBackground(onLoad) {
   img.src = `${import.meta.env.BASE_URL}images/workshop-bg.png`;
 }
 
-// 결과창의 완성품 선반: 기둥 둘에 걸친 나무 판 두 단. 만든 토기 하나만 윗판 가운데에 놓인다(윗판 윗면이 y = 0).
-function createShelf() {
-  const group = new THREE.Group();
-  group.visible = false;
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.85 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x4a2d1a, roughness: 0.9 });
-  for (const y of [-0.08, -1.5]) {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.16, 1.7), wood);
-    board.position.y = y;
-    board.castShadow = true;
-    board.receiveShadow = true;
-    group.add(board);
-  }
-  for (const x of [-2.1, 2.1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.6, 0.22), dark);
-    post.position.set(x, 0, -0.7);
-    group.add(post);
-  }
-  const back = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.5, 0.08), dark);
-  back.position.set(0, 0.25, -0.85);
-  group.add(back);
-
-  return group;
-}
-
 const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 
 export class Stage {
@@ -118,34 +95,9 @@ export class Stage {
     });
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 50);
 
-    scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b4a35, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.4);
-    key.position.set(3, 6, 4);
-    key.target.position.set(0, HEIGHT / 2, 0);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 1, far: 20 });
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.03;
-    scene.add(key, key.target);
-    const rim = new THREE.DirectionalLight(0xffe2c4, 0.8);
-    rim.position.set(-4, 3, -3);
-    scene.add(rim);
-
-    // 물레 받침
-    const wheel = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.75, 1.82, 0.14, 72),
-      new THREE.MeshStandardMaterial({ color: 0x5e4130, roughness: 0.75 }),
-    );
-    wheel.position.y = -0.071;
-    wheel.receiveShadow = true;
-    const stand = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.6, 1.6, 48),
-      new THREE.MeshStandardMaterial({ color: 0x3f2b20, roughness: 0.85 }),
-    );
-    stand.position.y = -0.94;
-    scene.add(wheel, stand);
-    this.wheel = [wheel, stand];
+    this.lights = createLights(scene);
+    this.wheel = createWheel(); // 물레 받침
+    scene.add(...this.wheel);
     this.shelf = createShelf(); // 결과창: 완성품 선반(물레 대신)
     scene.add(this.shelf);
 

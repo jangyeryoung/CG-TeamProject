@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as P from '../src/pottery.js';
-import * as PT from '../src/parts.js';
-import { guideRadii } from '../src/judge.js';
+import * as P from '../src/core/pottery.js';
+import * as PT from '../src/core/parts.js';
+import { guideRadii } from '../src/core/judge.js';
 
 test('부분을 합친 단면: 고리 수, 이음 고리는 평균, 다시 나누면 이음 고리 밖은 그대로', () => {
   const parts = [{ rings: 40 }, { rings: 24 }];

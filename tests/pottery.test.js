@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as P from '../src/pottery.js';
+import * as P from '../src/core/pottery.js';
 
 const hole = (y, theta, size = 'medium') => ({ y, theta, rho: P.HOLE_SIZES[size].rho, size });
 

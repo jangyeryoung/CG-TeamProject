@@ -1,19 +1,21 @@
 import * as THREE from 'three';
 import { setFont } from './text.js';
-import { ZOOM_MIN, ZOOM_MAX } from './scene.js';
-import { RINGS } from './pottery.js';
+import { ZOOM_MIN, ZOOM_MAX } from '../render/scene.js';
+import { RINGS } from '../core/pottery.js';
 import { drawSlab, loadWorkshopArt } from './workshop-art.js';
-import { COLOR, LEDGE, Panel, ICONS, SWATCHES, inside, roundRect } from './ui-base.js';
-import { makeScreen } from './ui-make.js';
-import { resultScreen } from './ui-result.js';
-import { textScreen } from './ui-text.js';
-import { overlays } from './ui-overlay.js';
+import { COLOR, LEDGE, Panel, ICONS, SWATCHES, inside, roundRect } from './base.js';
+import { makeScreen } from './make-screen.js';
+import { hintPanel } from './hint-panel.js';
+import { firePanel } from './fire-panel.js';
+import { resultScreen } from './result-screen.js';
+import { textScreen } from './text-screen.js';
+import { overlays } from './overlay.js';
 
 // 화면 UI 도 3D 와 같은 WebGL 캔버스 하나에 그린다.
 // 패널마다 2D 캔버스에 그린 그림을 텍스처로 올리고, 픽셀 단위 직교 카메라로 3D 장면 위에 덮는다.
 // 내용이 바뀐 패널만 다시 그린다. 버튼 판정도 같은 캔버스의 포인터 좌표로 한다.
 // 이 파일은 상태·배치 순서·입력·버튼 그리기를 맡고, 화면마다의 배치와 그림은 화면별 모듈에 있다.
-// 화면별 모듈(ui-make·ui-result·ui-text·ui-overlay)은 메서드 묶음을 내보내고, 맨 아래에서 CanvasUI 에 섞어 넣는다.
+// 화면별 모듈(make-screen·hint-panel·fire-panel·result-screen·text-screen·overlay)은 메서드 묶음을 내보내고, 맨 아래에서 CanvasUI 에 섞어 넣는다.
 
 // 상태 항목이 바뀌면 다시 그릴 패널
 const DEPENDS = {
@@ -328,4 +330,4 @@ export class CanvasUI {
   }
 }
 
-Object.assign(CanvasUI.prototype, makeScreen, resultScreen, textScreen, overlays);
+Object.assign(CanvasUI.prototype, makeScreen, hintPanel, firePanel, resultScreen, textScreen, overlays);

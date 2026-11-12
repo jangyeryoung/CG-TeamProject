@@ -1,13 +1,12 @@
 import { setFont, wrapText, drawLines } from './text.js';
-import { ZOOM_MIN, ZOOM_MAX } from './scene.js';
-import { HEIGHT, R_MAX, RINGS, HOLE_SIZES, ringY, radiusAt } from './pottery.js';
+import { ZOOM_MIN, ZOOM_MAX } from '../render/scene.js';
+import { HOLE_SIZES } from '../core/pottery.js';
 import { drawGoalPot, drawSlab } from './workshop-art.js';
-import { PATTERN_KINDS } from './patterns.js';
-import { COLOR, LEDGE, measureCtx, drawCheck } from './ui-base.js';
-import { HEAT_ZONE, FIRE_GOAL_S, heatLevel } from './fire.js';
+import { PATTERN_KINDS } from '../core/patterns.js';
+import { COLOR, LEDGE, measureCtx } from './base.js';
 
 // 제작 화면: 왼쪽 툴바·옵션 패널, 위쪽 제목 카드·도구 안내·부분 고르기, 오른쪽 힌트 드롭다운·쌓기·다음 단계,
-// 아래 회전 버튼. CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(ui.js 참고).
+// 아래 회전 버튼. CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
 
 const HINT_ART = 80; // 동작 삽화 너비
 
@@ -305,169 +304,5 @@ export const makeScreen = {
     ctx.fillStyle = COLOR.sub;
     setFont(ctx, 15 * s, 500);
     drawLines(ctx, this.hintSubLines, tx, y, 20 * s);
-  },
-
-  // 굽기: 세로 불 세기 막대(알맞은 칸 표시)와 그 아래 다 굽기까지 남은 정도.
-  // 색만으로 알리지 않도록 지금 상태를 글로도 쓴다(약해요/알맞아요/너무 세요).
-  drawFire(ctx, r) {
-    const s = this.s;
-    const { heat, baked } = this.state.fire ?? { heat: 0, baked: 0 };
-    const level = heatLevel(heat);
-    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 22 * s, 'display');
-    ctx.fillText('불 세기', r.w / 2, 14 * s);
-
-    const top = 52 * s;
-    const bottom = r.h - 110 * s; // 아래는 상태 글·진행 막대 자리
-    const bw = 46 * s;
-    const bx = 26 * s;
-    const Y = (v) => bottom - v * (bottom - top);
-    const track = () => {
-      ctx.beginPath();
-      ctx.roundRect(bx, top, bw, bottom - top, 10 * s);
-    };
-    track();
-    ctx.fillStyle = '#d9b48b';
-    ctx.fill();
-    // 지금 불 세기: 아래에서 차오르는 불빛 막대
-    const fy = Y(heat);
-    const g = ctx.createLinearGradient(0, bottom, 0, top);
-    g.addColorStop(0, '#f2b33d');
-    g.addColorStop(1, '#c2361b');
-    ctx.save();
-    track();
-    ctx.clip();
-    ctx.fillStyle = g;
-    ctx.fillRect(bx, fy, bw, bottom - fy);
-    ctx.restore();
-    // 알맞은 칸: 초록 테두리 + 오른쪽 이름표
-    const zt = Y(HEAT_ZONE.to);
-    const zb = Y(HEAT_ZONE.from);
-    ctx.fillStyle = 'rgba(77, 87, 48, 0.25)';
-    ctx.fillRect(bx - 6 * s, zt, bw + 12 * s, zb - zt);
-    ctx.strokeStyle = COLOR.ok;
-    ctx.lineWidth = 3 * s;
-    ctx.strokeRect(bx - 6 * s, zt, bw + 12 * s, zb - zt);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = COLOR.ok;
-    setFont(ctx, 17 * s, 'display');
-    const lx = bx + bw + 16 * s;
-    ctx.fillText('알맞아요', lx, (zt + zb) / 2);
-    ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 15 * s, 700);
-    ctx.fillText('세게', lx, top + 8 * s);
-    ctx.fillText('약하게', lx, bottom - 8 * s);
-    ctx.fillStyle = COLOR.ink;
-    ctx.fillRect(bx - 10 * s, fy - 2 * s, bw + 20 * s, 4 * s);
-
-    // 상태 글과 다 굽기까지의 진행 막대
-    const sy = bottom + 26 * s;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = level === 'ok' ? COLOR.ok : COLOR.bad;
-    setFont(ctx, 21 * s, 'display');
-    ctx.fillText({ low: '불이 약해요', ok: '알맞아요!', high: '너무 세요' }[level], r.w / 2, sy);
-    const px = 16 * s;
-    const pw = r.w - 2 * px;
-    const py = sy + 22 * s;
-    ctx.fillStyle = '#d9b48b';
-    ctx.beginPath();
-    ctx.roundRect(px, py, pw, 16 * s, 8 * s);
-    ctx.fill();
-    ctx.fillStyle = COLOR.accent;
-    ctx.beginPath();
-    ctx.roundRect(px, py, Math.max(pw * (baked / FIRE_GOAL_S), 16 * s), 16 * s, 8 * s);
-    ctx.fill();
-    ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 15 * s, 700);
-    ctx.fillText(`다 굽기까지 ${Math.ceil(FIRE_GOAL_S - baked)}초`, r.w / 2, py + 34 * s);
-  },
-
-  // 힌트 드롭다운: 위에 단면 그림(chart 패널이 덮음), 아래에 조건 줄. 체크는 지금 모양 기준으로 바로 바뀐다.
-  drawHintPanel(ctx, r) {
-    const s = this.s;
-    const L = this.hintLayout;
-    const { checks, live } = this.state;
-    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, L.listY, r.w, r.h - L.listY);
-    ctx.clip();
-    let y = L.listY;
-    checks.forEach((c, i) => {
-      y = drawCheck(ctx, s, c, live?.results[i], L.pad, y, r.w - 2 * L.pad, false);
-    });
-    ctx.restore();
-  },
-
-  // 목표 모양(점선)과 지금 모양(색)을 옆에서 본 단면으로 비교한다.
-  drawChart(ctx, r) {
-    const s = this.s;
-    const { radii, built, maxBuilt, guide, holes, goal } = this.state;
-    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s * .7);
-    if (!radii || !guide) return;
-
-    const pad = 12 * s;
-    const legend = 22 * s;
-    const sc = Math.min((r.w - 2 * pad) / (2 * R_MAX), (r.h - 2 * pad - legend) / (HEIGHT + 0.08));
-    const cx = r.w / 2;
-    const bottom = r.h - pad - legend;
-    const Y = (y) => bottom - y * sc;
-
-    const band = goal?.holes?.band;
-    if (band) {
-      ctx.fillStyle = 'rgba(217, 129, 26, 0.13)';
-      ctx.fillRect(pad / 2, Y(band.to * HEIGHT), r.w - pad, (band.to - band.from) * HEIGHT * sc);
-      ctx.fillStyle = COLOR.example;
-      setFont(ctx, 12 * s, 700);
-      ctx.textAlign = 'left';
-      ctx.fillText('구멍 자리', pad / 2 + 4 * s, Y(band.to * HEIGHT) + 3 * s);
-    }
-
-    const outline = (arr, n = RINGS) => {
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) ctx.lineTo(cx + arr[i] * sc, Y(ringY(i)));
-      for (let i = n - 1; i >= 0; i--) ctx.lineTo(cx - arr[i] * sc, Y(ringY(i)));
-      ctx.closePath();
-    };
-    outline(radii, built); // 지금 모양은 쌓은 높이까지만
-    ctx.fillStyle = 'rgba(192, 122, 80, 0.55)';
-    ctx.fill();
-    ctx.strokeStyle = COLOR.clay;
-    ctx.lineWidth = 2 * s;
-    ctx.stroke();
-    outline(guide, maxBuilt);
-    ctx.setLineDash([6 * s, 5 * s]);
-    ctx.strokeStyle = COLOR.ink;
-    ctx.lineWidth = 2 * s;
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = COLOR.ink;
-    for (const h of holes) {
-      ctx.beginPath();
-      ctx.arc(cx + (radiusAt(radii, h.y) - h.rho - 0.02) * sc, Y(h.y), Math.max(h.rho * sc, 2.5 * s), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    setFont(ctx, 12 * s, 600);
-    ctx.textAlign = 'left';
-    const ly = r.h - pad - 13 * s;
-    ctx.setLineDash([5 * s, 4 * s]);
-    ctx.strokeStyle = COLOR.ink;
-    ctx.beginPath();
-    ctx.moveTo(pad, ly + 7 * s);
-    ctx.lineTo(pad + 24 * s, ly + 7 * s);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = COLOR.sub;
-    ctx.fillText('목표 모양', pad + 30 * s, ly);
-    ctx.fillStyle = 'rgba(192, 122, 80, 0.75)';
-    ctx.fillRect(cx + 6 * s, ly + 1 * s, 22 * s, 12 * s);
-    ctx.fillStyle = COLOR.sub;
-    ctx.fillText('지금 모양', cx + 34 * s, ly);
   },
 };

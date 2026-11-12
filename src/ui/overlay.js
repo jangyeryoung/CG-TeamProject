@@ -1,9 +1,9 @@
 import { setFont, wrapText, drawLines } from './text.js';
 import { drawSlab } from './workshop-art.js';
-import { COLOR, measureCtx } from './ui-base.js';
+import { COLOR, measureCtx } from './base.js';
 
 // 어느 화면 위에나 덮이는 것: 토스트(짧은 알림)와 무조작 카운트다운.
-// CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(ui.js 참고).
+// CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
 
 export const overlays = {
   toast(text) {

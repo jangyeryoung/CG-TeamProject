@@ -1,8 +1,8 @@
 import { setFont, wrapText, drawLines } from './text.js';
 import { drawSlab } from './workshop-art.js';
-import { COLOR, measureCtx, drawCheck } from './ui-base.js';
+import { COLOR, measureCtx, drawCheck } from './base.js';
 
-// 결과창(완성하기 뒤). CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(ui.js 참고).
+// 결과창(완성하기 뒤). CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
 
 const HEADER_H = 36; // 결과 패널 머리('레벨 n / 3 · 이름') 높이
 

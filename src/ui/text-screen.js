@@ -1,7 +1,7 @@
 import { setFont, wrapText, drawLines } from './text.js';
-import { COLOR, measureCtx } from './ui-base.js';
+import { COLOR, measureCtx } from './base.js';
 
-// 글 화면(시작화면·스토리·레벨 설명·엔딩). CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(ui.js 참고).
+// 글 화면(시작화면·스토리·레벨 설명·엔딩). CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
 
 export const textScreen = {
   // 시작화면: 큰 제목 + 시작하기. 나머지: 작은 제목 + 대사 한 줄 + 오른쪽 아래 건너뛰기.

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as P from '../src/pottery.js';
-import * as J from '../src/judge.js';
-import { LEVELS } from '../src/goals.js';
-import { squeeze } from '../src/parts.js';
+import * as P from '../src/core/pottery.js';
+import * as J from '../src/core/judge.js';
+import { LEVELS } from '../src/core/goals.js';
+import { squeeze } from '../src/core/parts.js';
 
 // 예시 무늬 한 획(무늬 조건이 없는 레벨은 무늬가 있어도 통과해야 한다)
 const STROKE = { kind: 'free', points: [{ y: 1, theta: 0 }, { y: 1.1, theta: 0.2 }] };

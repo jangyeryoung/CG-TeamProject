@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { setFont, wrapText, drawLines } from './text.js';
 
-// 화면 UI 공통 바탕(ui.js 와 화면별 모듈이 함께 쓴다): 색, 점토판 패널, 버튼 아이콘, 조건 줄 그림
+// 화면 UI 공통 바탕(canvas-ui.js 와 화면별 모듈이 함께 쓴다): 색, 점토판 패널, 버튼 아이콘, 조건 줄 그림
 
 // 선사시대 공방 분위기: 빚은 점토판 같은 크림색 패널, 짙은 흙빛 글자, 테라코타 강조
 export const COLOR = {

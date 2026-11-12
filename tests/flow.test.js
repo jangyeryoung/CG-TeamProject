@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { step, IdleTimer } from '../src/flow.js';
+import { step, IdleTimer } from '../src/core/flow.js';
 
 const content = { story: ['a', 'b'], levels: [{ intro: ['x'] }, { intro: ['y'] }, { intro: ['z'] }], ending: ['e'] };
 test('시작부터 엔딩까지', () => {

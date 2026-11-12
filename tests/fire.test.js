@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepFire, heatLevel, HEAT_UP, HEAT_DOWN, HEAT_ZONE, FIRE_GOAL_S } from '../src/fire.js';
+import { stepFire, heatLevel, HEAT_UP, HEAT_DOWN, HEAT_ZONE, FIRE_GOAL_S } from '../src/core/fire.js';
 
 test('누르면 불이 세지고, 떼면 조금씩 약해진다', () => {
   assert.ok(Math.abs(stepFire({ heat: 0.2, baked: 0 }, true, 1).heat - (0.2 + HEAT_UP)) < 1e-9);
