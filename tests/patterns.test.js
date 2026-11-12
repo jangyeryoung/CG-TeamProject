@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RINGS, HEIGHT } from '../src/pottery.js';
-import { appendPoint, splitStroke, texCoord, seamShifts, walkMarks } from '../src/patterns.js';
+import { RINGS, HEIGHT } from '../src/core/pottery.js';
+import { appendPoint, splitStroke, texCoord, seamShifts, walkMarks } from '../src/core/patterns.js';
 
 test('가까운 점은 건너뛴다', () => {
   const r = new Float32Array(RINGS).fill(0.7);

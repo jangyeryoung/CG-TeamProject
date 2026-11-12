@@ -1,0 +1,81 @@
+import { step, linesOf, IdleTimer } from '../core/flow.js';
+import { LEVELS, STORY, ENDING } from '../core/goals.js';
+import { stage, ui } from './world.js';
+import { state } from './state.js';
+import { GAME_TITLE } from './texts.js';
+import { resize } from './layout.js';
+import { startLevel } from './phases.js';
+
+// 화면 흐름(flow.md 3): 시작화면 → 스토리 → 레벨 설명 → 제작 → 결과 → 엔딩, 무조작 시 처음으로.
+// 시작할 때 레벨 하나를 무작위로 골라 그 레벨만 한다.
+
+const content = { story: STORY, levels: LEVELS, ending: ENDING };
+let flow = { scene: 'title', level: 0, line: 0 };
+
+// 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 phases.js 의 finish 가 띄운다.
+export function go(event) {
+  if (event.type === 'start') event = { ...event, level: Math.floor(Math.random() * LEVELS.length) };
+  const prev = flow;
+  flow = step(flow, event, content);
+  if (flow === prev) return;
+  if (flow.scene === 'make') {
+    ui.hideText();
+    startLevel(flow.level);
+  } else showFlowText();
+}
+
+// 완성하면 흐름을 결과 장면으로 옮긴다(화면은 finish 가 그린다).
+export function submitResult(pass) {
+  flow = step(flow, { type: 'submit', pass }, content);
+}
+
+// 글 화면(시작화면·스토리·레벨 설명·엔딩). 뒤의 3D 장면에서는 토기가 천천히 돈다.
+export function showFlowText() {
+  const { scene, level, line } = flow;
+  if (scene === 'title') {
+    resetGame();
+    // 개발 서버에서만 왼쪽 위에 레벨 바로가기 버튼(토기 이름)을 둔다(배포 빌드에는 없음).
+    ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: import.meta.env.DEV ? LEVELS.map((l) => l.name) : null });
+  } else {
+    const title = scene === 'intro' ? LEVELS[level].name : GAME_TITLE;
+    ui.showText({ title, line: linesOf(flow, content)[line], skip: true });
+  }
+  ui.hideResult();
+  resize();
+  stage.setAutoRotate(true);
+}
+
+// 시작화면으로 돌아오면 진행 상황과 고른 옵션을 모두 버린다(다음 관람객을 위해).
+function resetGame() {
+  state.holeSize = 'medium';
+  state.patternKind = 'free';
+  stage.setZoom(1);
+  ui.update({ holeSize: state.holeSize, patternKind: state.patternKind, zoom: stage.userZoom });
+  startLevel(0);
+}
+
+// ── 무조작 시 처음으로(flow.md 7) ─────────────────────────────
+const idle = new IdleTimer();
+let countdown = null; // 경고 중 남은 초(경고가 없으면 null)
+
+export function pokeIdle(now) {
+  idle.poke(now);
+}
+
+export function countdownShown() {
+  return countdown !== null;
+}
+
+export function setCountdown(n) {
+  if (n === countdown) return;
+  countdown = n;
+  ui.showCountdown(n);
+}
+
+// 시작화면에서는 재지 않는다. busy: 누르고 있는 중이면 조작 중으로 본다.
+export function checkIdle(now, busy) {
+  if (flow.scene === 'title') return;
+  const s = idle.state(now, busy);
+  setCountdown(s === 'warn' ? idle.secondsLeft(now) : null);
+  if (s === 'reset') go({ type: 'idle' });
+}

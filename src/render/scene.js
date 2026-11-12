@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { HEIGHT } from './pottery.js';
+import { HEIGHT } from '../core/pottery.js';
+import { createLights } from './lighting.js';
+import { createWheel, createShelf } from './props.js';
 
-// 렌더러·카메라·조명·물레 받침. 카메라는 도자기 축을 도는 궤도 카메라이며
+// 렌더러·카메라·배경. 조명은 lighting.js, 물레·선반은 props.js. 카메라는 도자기 축을 도는 궤도 카메라이며
 // 도구에 따라 거리만 바꿔 확대한다(도자기 자체의 크기는 바꾸지 않는다).
 
 const FOV = 34;
@@ -12,6 +14,9 @@ const VIEWS = {
   zoom: { zoom: 1, el: 0.24 }, // 확대·축소 도구: 모양 도구와 같은 시점에서 userZoom 으로 조절
   hole: { zoom: 0.68, el: 0.16 }, // 구멍 도구: 약 1.5배 확대
   pattern: { zoom: 1, el: 0.24 }, // 무늬 도구: 모양 도구와 같은 시점(자동 확대 없음)
+  smooth: { zoom: 1, el: 0.24 }, // 다듬기 도구: 모양 도구와 같은 시점
+  join: { zoom: 1, el: 0.24 }, // 붙이기(레벨 3): 모양 도구와 같은 시점
+  fire: { zoom: 1.3, el: 0.2, dy: -0.35 }, // 굽기: 조금 물러나 아래로 내려 토기 밑의 모닥불까지 보이게
 };
 export const ZOOM_MIN = 0.7;
 export const ZOOM_MAX = 2.0;
@@ -24,6 +29,7 @@ const EL_MIN = -0.1;
 const EL_MAX = 1.1;
 const TWEEN_MS = 450;
 const AUTO_ROTATE_SPEED = 0.4; // 결과창 자동 회전(rad/초)
+const SHELF_ZOOM = 1.35; // 결과창 선반 장면에서 물러나는 비율(선반이 보일 만큼만)
 
 function gradientTexture() {
   const c = document.createElement('canvas');
@@ -89,38 +95,12 @@ export class Stage {
     });
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 50);
 
-    scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b4a35, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.4);
-    key.position.set(3, 6, 4);
-    key.target.position.set(0, HEIGHT / 2, 0);
-    this.key = key;
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 1, far: 20 });
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.03;
-    scene.add(key, key.target);
-    const rim = new THREE.DirectionalLight(0xffe2c4, 0.8);
-    rim.position.set(-4, 3, -3);
-    scene.add(rim);
+    this.lights = createLights(scene);
+    this.wheel = createWheel(); // 물레 받침
+    scene.add(...this.wheel);
+    this.shelf = createShelf(); // 결과창: 완성품 선반(물레 대신)
+    scene.add(this.shelf);
 
-    // 물레 받침
-    const wheel = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.75, 1.82, 0.14, 72),
-      new THREE.MeshStandardMaterial({ color: 0x5e4130, roughness: 0.75 }),
-    );
-    wheel.position.y = -0.071;
-    this.wheel = wheel;
-    wheel.receiveShadow = true;
-    const stand = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.6, 1.6, 48),
-      new THREE.MeshStandardMaterial({ color: 0x3f2b20, roughness: 0.85 }),
-    );
-    stand.position.y = -0.94;
-    this.stand = stand;
-    scene.add(wheel, stand);
-
-    this.ground = 0; // 굽다리 높이: 물레 받침을 이만큼 내린다
     this.mode = 'shape';
     this.userZoom = 1;
     this.fitDist = 6;
@@ -133,19 +113,8 @@ export class Stage {
     this.ndc = new THREE.Vector2();
   }
 
-  // 굽다리가 있으면 받침을 내리고, 화면 맞춤 높이와 시점 중심에 굽다리를 포함한다. resize 를 다시 불러야 거리에 반영된다.
-  setGround(offset) {
-    this.ground = offset;
-    this.wheel.position.y = -0.071 - offset;
-    this.stand.position.y = -0.94 - offset;
-    this.key.target.position.y = this.targetY();
-    this.finishTween();
-    this.view.ty = this.targetY();
-    this.applyView();
-  }
-
   targetY() {
-    return HEIGHT / 2 - this.ground / 2;
+    return HEIGHT / 2;
   }
 
   // free: UI 를 뺀 빈 영역(CSS px). 도자기가 이 영역 가운데에 오도록 투영 중심을 옮긴다.
@@ -157,10 +126,10 @@ export class Stage {
     const cy = free.y + free.h / 2;
     this.camera.setViewOffset(w, h, w / 2 - cx, h / 2 - cy, w, h);
     this.camera.updateProjectionMatrix();
-    const visible = Math.max(((POT_FIT_H + this.ground) * h) / (0.72 * free.h), (POT_FIT_W * h) / (0.9 * free.w));
+    const visible = Math.max((POT_FIT_H * h) / (0.72 * free.h), (POT_FIT_W * h) / (0.9 * free.w));
     this.fitDist = visible / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
     this.finishTween();
-    this.view.dist = this.autoRotate ? this.fitDist : this.modeDist(this.mode);
+    this.view.dist = this.autoRotate ? this.showDist() : this.modeDist(this.mode);
     this.fitBackground();
   }
 
@@ -181,13 +150,29 @@ export class Stage {
 
   setMode(mode) {
     this.mode = mode;
-    this.animateTo({ dist: this.modeDist(mode), el: VIEWS[mode].el, ty: this.targetY() });
+    this.animateTo({ dist: this.modeDist(mode), el: VIEWS[mode].el, ty: this.targetY() + (VIEWS[mode].dy ?? 0) });
+  }
+
+  // 굽기 단계에서는 물레 받침을 치우고 그 자리에 모닥불을 둔다.
+  showWheel(on) {
+    for (const m of this.wheel) m.visible = on;
+  }
+
+  // 결과창: 물레를 치우고 완성품 선반 위에 토기를 올린다. 레벨을 새로 시작하면 끈다.
+  showShelf(on) {
+    this.shelf.visible = on;
+    this.showWheel(!on);
   }
 
   // 결과창: 켜면 기본 시점(배율 1)으로 옮긴 뒤 천천히 돈다. 끄면 그 자리에 멈춘다.
   setAutoRotate(on) {
     this.autoRotate = on;
-    if (on) this.animateTo({ el: VIEWS.shape.el, dist: this.fitDist, ty: this.targetY() });
+    if (on) this.animateTo({ el: VIEWS.shape.el + (this.shelf.visible ? 0.08 : 0), dist: this.showDist(), ty: this.targetY() });
+  }
+
+  // 자동 회전 시점의 거리: 선반 장면이면 조금 물러나 선반까지 한 장면으로 담는다.
+  showDist() {
+    return this.fitDist * (this.shelf.visible ? SHELF_ZOOM : 1);
   }
 
   // 슬라이더·핀치가 바로 따라오도록 애니메이션 없이 적용한다.
@@ -234,6 +219,8 @@ export class Stage {
     } else if (this.autoRotate) {
       this.view.az += (AUTO_ROTATE_SPEED * dt) / 1000;
     }
+    // 선반은 늘 카메라 쪽을 보게 돌려, 선반은 그대로 있고 토기만 도는 것처럼 보이게 한다.
+    this.shelf.rotation.y = this.view.az;
     this.applyView();
   }
 
