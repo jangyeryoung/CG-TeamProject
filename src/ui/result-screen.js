@@ -28,7 +28,7 @@ export const resultScreen = {
     const by = r.y + r.h - pad - S(18) - bh;
     const bw = Math.round((r.w - 2 * pad - S(12)) / 2);
     this.addButton('result:restart', 'result', { x: r.x + pad, y: by, w: bw, h: bh }, { label: '처음부터 다시', primary: !this.result.pass });
-    this.addButton('result:next', 'result', { x: r.x + r.w - pad - bw, y: by, w: bw, h: bh }, { label: this.state.goalIndex + 1 >= this.state.goalCount ? '마치기' : '다음 레벨', primary: true });
+    this.addButton('result:next', 'result', { x: r.x + r.w - pad - bw, y: by, w: bw, h: bh }, { label: '마치기', primary: true });
     const textW = r.w - 2 * pad;
     const titleY = r.y + pad + S(HEADER_H) + S(12);
     setFont(measureCtx, S(28), 'display');
@@ -40,14 +40,14 @@ export const resultScreen = {
     this.free = area;
   },
 
-  // 결과 패널 머리: '레벨 n / 3 · 이름' (x, y 는 패널 기준)
+  // 결과 패널 머리: 토기 이름 (x, y 는 패널 기준)
   drawHeader(ctx, x, y) {
     const s = this.s;
-    const { goal, goalIndex, goalCount } = this.state;
+    const { goal } = this.state;
     ctx.fillStyle = COLOR.sub;
     ctx.textAlign = 'left';
     setFont(ctx, 17 * s, 'display');
-    ctx.fillText(`레벨 ${goalIndex + 1} / ${goalCount} · ${goal?.name ?? ''}`, x, y + (HEADER_H * s) / 2 - 9 * s);
+    ctx.fillText(goal?.name ?? '', x, y + (HEADER_H * s) / 2 - 9 * s);
   },
 
   drawResult(ctx, r) {

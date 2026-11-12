@@ -60,8 +60,6 @@ export class CanvasUI {
       zoom: 1,
       canUndo: false,
       goal: null,
-      goalIndex: 0,
-      goalCount: 1,
       checks: [],
       live: null, // 지금 모양으로 계산한 판정 { pass, results } — 힌트의 체크 표시
       hintOpen: false,

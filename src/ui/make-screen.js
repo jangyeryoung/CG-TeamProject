@@ -41,7 +41,7 @@ export const makeScreen = {
     const titlePad = S(14);
     setFont(measureCtx, S(16), 500);
     this.titleDesc = wrapText(measureCtx, this.state.goal?.description ?? '', titleW - 2 * titlePad - S(16));
-    const title = { x: headerX, y: area.y, w: titleW, h: titlePad * 2 + S(20) + S(32) + this.titleDesc.length * S(23) + S(LEDGE) };
+    const title = { x: headerX, y: area.y, w: titleW, h: titlePad * 2 + S(30) + this.titleDesc.length * S(23) + S(LEDGE) };
 
     // 그 오른쪽 남은 자리: 도구 안내
     const hintLeft = title.x + title.w + S(12);
@@ -237,14 +237,14 @@ export const makeScreen = {
     for (const i of [-1, 0, 1]) ctx.fillRect(x + i * 5 * s - s, ty - 5 * s, 2 * s, 8 * s);
   },
 
-  // 왼쪽 위 제목 카드: 레벨 번호, 토기 이름, 무엇을 만드는지
+  // 왼쪽 위 제목 카드: 토기 이름, 무엇을 만드는지
   drawTitle(ctx, r) {
     const s = this.s;
     const pad = 14 * s;
-    const { goal, goalIndex, goalCount } = this.state;
+    const { goal } = this.state;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
     ctx.textAlign = 'left';
-    // 가장자리에 찍은 빗살과 안료 붓자국 위의 레벨 번호
+    // 가장자리에 찍은 빗살
     const tx = pad + 16 * s;
     ctx.save();
     ctx.beginPath();
@@ -260,25 +260,16 @@ export const makeScreen = {
     }
     ctx.stroke();
     ctx.restore();
-    const badge = `레벨 ${goalIndex + 1} / ${goalCount}`;
-    setFont(ctx, 15 * s, 'display');
-    const bw = ctx.measureText(badge).width + 20 * s;
-    ctx.fillStyle = '#9d4625';
-    const tips = [4, 0, 5, 2, 1, 4];
-    tips.forEach((tip, i) => ctx.fillRect(tx + tip * s, pad - 3 * s + i * 3.4 * s,
-      bw - (tip + tips[tips.length - 1 - i]) * s, 3.8 * s));
-    ctx.fillStyle = COLOR.onAccent;
-    ctx.fillText(badge, tx + 10 * s, pad);
     const gx = r.w - pad - 32 * s;
     ctx.fillStyle = '#a77649';
     ctx.fillRect(gx - 38 * s, pad, 1.5 * s, 45 * s);
     drawGoalPot(ctx, goal, gx, pad + 20 * s, 45 * s);
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 26 * s, 'display');
-    ctx.fillText(goal?.name ?? '', tx, pad + 22 * s);
+    ctx.fillText(goal?.name ?? '', tx, pad);
     ctx.fillStyle = COLOR.ink;
     setFont(ctx, 16 * s, 500);
-    drawLines(ctx, this.titleDesc, tx, pad + 52 * s, 23 * s);
+    drawLines(ctx, this.titleDesc, tx, pad + 30 * s, 23 * s);
   },
 
   drawHint(ctx, r) {

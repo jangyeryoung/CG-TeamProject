@@ -6,13 +6,15 @@ import { GAME_TITLE } from './texts.js';
 import { resize } from './layout.js';
 import { startLevel } from './phases.js';
 
-// 화면 흐름(flow.md 3): 시작화면 → 스토리 → 레벨 설명 → 제작 → 결과 → … → 엔딩, 무조작 시 처음으로.
+// 화면 흐름(flow.md 3): 시작화면 → 스토리 → 레벨 설명 → 제작 → 결과 → 엔딩, 무조작 시 처음으로.
+// 시작할 때 레벨 하나를 무작위로 골라 그 레벨만 한다.
 
 const content = { story: STORY, levels: LEVELS, ending: ENDING };
 let flow = { scene: 'title', level: 0, line: 0 };
 
 // 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 phases.js 의 finish 가 띄운다.
 export function go(event) {
+  if (event.type === 'start') event = { ...event, level: Math.floor(Math.random() * LEVELS.length) };
   const prev = flow;
   flow = step(flow, event, content);
   if (flow === prev) return;
@@ -32,10 +34,10 @@ export function showFlowText() {
   const { scene, level, line } = flow;
   if (scene === 'title') {
     resetGame();
-    // 개발 서버에서만 왼쪽 위에 레벨 바로가기 버튼을 둔다(배포 빌드에는 없음).
-    ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: import.meta.env.DEV ? LEVELS.length : 0 });
+    // 개발 서버에서만 왼쪽 위에 레벨 바로가기 버튼(토기 이름)을 둔다(배포 빌드에는 없음).
+    ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: import.meta.env.DEV ? LEVELS.map((l) => l.name) : null });
   } else {
-    const title = scene === 'intro' ? `레벨 ${level + 1} · ${LEVELS[level].name}` : GAME_TITLE;
+    const title = scene === 'intro' ? LEVELS[level].name : GAME_TITLE;
     ui.showText({ title, line: linesOf(flow, content)[line], skip: true });
   }
   ui.hideResult();

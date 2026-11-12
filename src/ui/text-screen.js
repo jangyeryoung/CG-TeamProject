@@ -8,9 +8,9 @@ export const textScreen = {
   layoutText(r, S, m) {
     const { title, line, button, skip, devLevels } = this.text;
     // 개발용 레벨 바로가기(시작화면 왼쪽 위)
-    for (let i = 0; i < (devLevels ?? 0); i++) {
-      this.addButton(`dev:level:${i}`, 'text', { x: r.x + m + i * S(132), y: r.y + m, w: S(120), h: S(64) }, { label: `레벨 ${i + 1}` });
-    }
+    (devLevels ?? []).forEach((name, i) => {
+      this.addButton(`dev:level:${i}`, 'text', { x: r.x + m + i * S(182), y: r.y + m, w: S(170), h: S(64) }, { label: name });
+    });
     const textW = Math.min(r.w - 2 * S(48), S(960));
     const t = { titleSize: S(button ? 64 : 26), titleLH: S(button ? 82 : 36), lineSize: S(40), lineLH: S(58) };
     setFont(measureCtx, t.titleSize, 'display');
