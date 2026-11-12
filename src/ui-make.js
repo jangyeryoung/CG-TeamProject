@@ -4,6 +4,7 @@ import { HEIGHT, R_MAX, RINGS, HOLE_SIZES, ringY, radiusAt } from './pottery.js'
 import { drawGoalPot, drawSlab } from './workshop-art.js';
 import { PATTERN_KINDS } from './patterns.js';
 import { COLOR, LEDGE, measureCtx, drawCheck } from './ui-base.js';
+import { HEAT_ZONE, FIRE_GOAL_S, heatLevel } from './fire.js';
 
 // 제작 화면: 왼쪽 툴바·옵션 패널, 위쪽 제목 카드·도구 안내·부분 고르기, 오른쪽 힌트 드롭다운·쌓기·다음 단계,
 // 아래 회전 버튼. CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(ui.js 참고).
@@ -15,6 +16,7 @@ const TOOL_INFO = {
   shape: ['모양', 'shape'],
   smooth: ['다듬기', 'smooth'],
   join: ['붙이기', 'join'],
+  fire: ['굽기', 'fire'],
   hole: ['구멍', 'hole'],
   pattern: ['무늬', 'pattern'],
   zoom: ['확대·축소', 'zoom'],
@@ -111,6 +113,7 @@ export const makeScreen = {
     // '처음부터'(빚은 것을 모두 버림)는 모양 단계에만 둔다. 다른 단계에서는 되돌리기만.
     const shaping = this.state.phase === 'shape';
     if (shaping) this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
+    if (this.state.phase === 'fire') return; // 굽기는 되돌릴 작업이 없다.
     this.addButton('undo', 'toolbar', { x, y: shaping ? by - bh - S(12) : by, w, h: bh }, { label: '되돌리기', icon: 'undo' });
   },
 
@@ -152,11 +155,16 @@ export const makeScreen = {
     // 쌓기는 모양 단계에만. 아래 버튼은 다음 단계로 넘어가고, 마지막 단계에서는 완성한다(앞으로만 간다).
     const shaping = this.state.phase === 'shape';
     if (shaping) this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
+    // 굽기 단계에는 완성 버튼 대신 불 세기 막대를 둔다(다 구워지면 저절로 완성된다).
+    const firing = this.state.phase === 'fire';
+    const fireH = Math.min(S(430), H - 2 * m - btn.h - S(12));
+    const fire = firing ? { x: submit.x, y: H - m - fireH, w: submit.w, h: fireH } : null;
     const label = this.state.lastPhase ? '완성하기' : '다음 단계';
-    this.addButton('next', 'submit', submit, { label, icon: this.state.lastPhase ? 'submit' : 'next', primary: true });
+    if (!firing) this.addButton('next', 'submit', submit, { label, icon: this.state.lastPhase ? 'submit' : 'next', primary: true });
     this.panels.hintBtn.place(btn, dpr);
     this.panels.stack.place(shaping ? stack : null, dpr);
-    this.panels.submit.place(submit, dpr);
+    this.panels.submit.place(firing ? null : submit, dpr);
+    this.panels.fire.place(fire, dpr);
     if (!this.state.hintOpen) {
       this.panels.goal.place(null, dpr);
       this.panels.chart.place(null, dpr);
@@ -170,7 +178,7 @@ export const makeScreen = {
     const lines = this.state.checks.map((c) => wrapText(measureCtx, c.label, textW));
     const listH = lines.reduce((h, l) => h + l.length * S(27) + S(14), 0);
     const top = Math.max(btn.y + btn.h, hintBottom) + S(10);
-    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad + S(LEDGE), stack.y - S(10) - top) };
+    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad + S(LEDGE), (fire?.y ?? stack.y) - S(10) - top) };
     this.hintLayout = { pad, textW, lines, listY: pad + chartH + S(16) };
     this.panels.goal.place(r, dpr);
     this.panels.chart.place({ x: r.x + pad, y: r.y + pad, w: w - 2 * pad, h: chartH }, dpr);
@@ -278,8 +286,9 @@ export const makeScreen = {
     const s = this.s;
     const pad = 14 * s;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    // 다듬기·붙이기는 따로 삽화가 없어 손가락으로 겉면을 긋는 무늬 삽화를 쓴다.
-    const picture = this.art[`gesture-${this.state.tool === 'smooth' || this.state.tool === 'join' ? 'pattern' : this.state.tool}`];
+    // 다듬기·붙이기는 따로 삽화가 없어 손가락으로 겉면을 긋는 무늬 삽화를, 굽기는 누르는 구멍 삽화를 쓴다.
+    const art = { smooth: 'pattern', join: 'pattern', fire: 'hole' }[this.state.tool] ?? this.state.tool;
+    const picture = this.art[`gesture-${art}`];
     const width = HINT_ART * s;
     if (picture) {
       const height = width * picture.height / picture.width;
@@ -296,6 +305,85 @@ export const makeScreen = {
     ctx.fillStyle = COLOR.sub;
     setFont(ctx, 15 * s, 500);
     drawLines(ctx, this.hintSubLines, tx, y, 20 * s);
+  },
+
+  // 굽기: 세로 불 세기 막대(알맞은 칸 표시)와 그 아래 다 굽기까지 남은 정도.
+  // 색만으로 알리지 않도록 지금 상태를 글로도 쓴다(약해요/알맞아요/너무 세요).
+  drawFire(ctx, r) {
+    const s = this.s;
+    const { heat, baked } = this.state.fire ?? { heat: 0, baked: 0 };
+    const level = heatLevel(heat);
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = COLOR.ink;
+    setFont(ctx, 22 * s, 'display');
+    ctx.fillText('불 세기', r.w / 2, 14 * s);
+
+    const top = 52 * s;
+    const bottom = r.h - 110 * s; // 아래는 상태 글·진행 막대 자리
+    const bw = 46 * s;
+    const bx = 26 * s;
+    const Y = (v) => bottom - v * (bottom - top);
+    const track = () => {
+      ctx.beginPath();
+      ctx.roundRect(bx, top, bw, bottom - top, 10 * s);
+    };
+    track();
+    ctx.fillStyle = '#d9b48b';
+    ctx.fill();
+    // 지금 불 세기: 아래에서 차오르는 불빛 막대
+    const fy = Y(heat);
+    const g = ctx.createLinearGradient(0, bottom, 0, top);
+    g.addColorStop(0, '#f2b33d');
+    g.addColorStop(1, '#c2361b');
+    ctx.save();
+    track();
+    ctx.clip();
+    ctx.fillStyle = g;
+    ctx.fillRect(bx, fy, bw, bottom - fy);
+    ctx.restore();
+    // 알맞은 칸: 초록 테두리 + 오른쪽 이름표
+    const zt = Y(HEAT_ZONE.to);
+    const zb = Y(HEAT_ZONE.from);
+    ctx.fillStyle = 'rgba(77, 87, 48, 0.25)';
+    ctx.fillRect(bx - 6 * s, zt, bw + 12 * s, zb - zt);
+    ctx.strokeStyle = COLOR.ok;
+    ctx.lineWidth = 3 * s;
+    ctx.strokeRect(bx - 6 * s, zt, bw + 12 * s, zb - zt);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = COLOR.ok;
+    setFont(ctx, 17 * s, 'display');
+    const lx = bx + bw + 16 * s;
+    ctx.fillText('알맞아요', lx, (zt + zb) / 2);
+    ctx.fillStyle = COLOR.sub;
+    setFont(ctx, 15 * s, 700);
+    ctx.fillText('세게', lx, top + 8 * s);
+    ctx.fillText('약하게', lx, bottom - 8 * s);
+    ctx.fillStyle = COLOR.ink;
+    ctx.fillRect(bx - 10 * s, fy - 2 * s, bw + 20 * s, 4 * s);
+
+    // 상태 글과 다 굽기까지의 진행 막대
+    const sy = bottom + 26 * s;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = level === 'ok' ? COLOR.ok : COLOR.bad;
+    setFont(ctx, 21 * s, 'display');
+    ctx.fillText({ low: '불이 약해요', ok: '알맞아요!', high: '너무 세요' }[level], r.w / 2, sy);
+    const px = 16 * s;
+    const pw = r.w - 2 * px;
+    const py = sy + 22 * s;
+    ctx.fillStyle = '#d9b48b';
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, 16 * s, 8 * s);
+    ctx.fill();
+    ctx.fillStyle = COLOR.accent;
+    ctx.beginPath();
+    ctx.roundRect(px, py, Math.max(pw * (baked / FIRE_GOAL_S), 16 * s), 16 * s, 8 * s);
+    ctx.fill();
+    ctx.fillStyle = COLOR.sub;
+    setFont(ctx, 15 * s, 700);
+    ctx.fillText(`다 굽기까지 ${Math.ceil(FIRE_GOAL_S - baked)}초`, r.w / 2, py + 34 * s);
   },
 
   // 힌트 드롭다운: 위에 단면 그림(chart 패널이 덮음), 아래에 조건 줄. 체크는 지금 모양 기준으로 바로 바뀐다.

@@ -35,10 +35,11 @@ const DEPENDS = {
   phase: ['toolbar', 'stack', 'submit'],
   tools: ['toolbar'],
   lastPhase: ['submit'],
+  fire: ['fire'],
 };
 
 // 제작 화면에만 있는 패널(결과창·글 화면에서는 숨긴다)
-const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'stack', 'submit', 'parts'];
+const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'stack', 'submit', 'parts', 'fire'];
 
 export class CanvasUI {
   constructor(onAction) {
@@ -47,7 +48,7 @@ export class CanvasUI {
     this.camera = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
     this.state = {
       tool: 'shape',
-      phase: 'shape', // 제작 단계 'shape' | 'smooth' | 'decorate' | 'join'
+      phase: 'shape', // 제작 단계 'shape' | 'smooth' | 'decorate' | 'join' | 'fire'
       tools: ['shape', 'zoom'], // 지금 단계에서 보이는 도구
       lastPhase: false, // 마지막 단계면 오른쪽 아래 버튼이 '완성하기'
       holeSize: 'medium',
@@ -68,6 +69,7 @@ export class CanvasUI {
       guide: null,
       holes: [],
       hint: { title: '', text: '', sub: '' },
+      fire: null, // 굽기 단계의 { heat, baked } — 오른쪽 불 세기 막대
     };
     this.art = loadWorkshopArt(() => {
       for (const panel of Object.values(this.panels)) panel.dirty = true;
@@ -91,6 +93,7 @@ export class CanvasUI {
       chart: P(3, (c, r) => this.drawChart(c, r)),
       stack: P(1, (c, r) => this.drawButtons(c, r, 'stack')),
       submit: P(1, (c, r) => this.drawButtons(c, r, 'submit')),
+      fire: P(1, (c, r) => this.drawFire(c, r)),
       title: P(1, (c, r) => this.drawTitle(c, r)),
       hint: P(1, (c, r) => this.drawHint(c, r)),
       nav: P(1, (c, r) => this.drawButtons(c, r, 'nav')),
@@ -194,7 +197,7 @@ export class CanvasUI {
   covers(x, y) {
     if (this.text || this.result) return true;
     if (this.buttonAt(x, y)) return true;
-    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'stack', 'submit', 'parts'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
+    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'stack', 'submit', 'parts', 'fire'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
   }
 
   pointerDown(x, y) {
