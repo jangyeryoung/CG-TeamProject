@@ -25,6 +25,7 @@ import {
   MAX_HOLES,
   HEIGHT,
   FLOOR,
+  WALL,
   holeSlots,
 } from './pottery.js';
 import { PatternTexture, appendPoint, splitStroke } from './patterns.js';
@@ -69,6 +70,8 @@ const SMOOTH_STEP_PX = 6; // 다듬기: 손가락이 이만큼(화면 px) 움직
 const SMOOTH_MAX_STEPS = 4; // 한 프레임에 다듬는 최대 횟수
 const JOIN_LIFT = 0.35; // 붙이기 단계 처음에 접시가 받침 기둥 위로 떠 있는 높이
 const JOIN_SNAP = 0.06; // 접시가 이만큼 가까워지면 붙는다
+const DROP_H = 0.7; // 쌓기: 새 흙 고리가 입구 위 이만큼 높이에서 떨어진다
+const DROP_MS = 450; // 떨어지는 시간
 
 const stage = new Stage(document.querySelector('#app'));
 const patternTex = new PatternTexture();
@@ -79,6 +82,12 @@ const standView = new PotteryView(new PatternTexture());
 standView.group.visible = false;
 const campfire = new Campfire(); // 굽기 단계에만 보인다
 stage.scene.add(pottery.group, standView.group, marks.group, campfire.group);
+// 쌓기: 위에서 떨어지는 새 흙 고리. 떨어지는 동안만 보이고, 닿으면 토기에 합쳐진다(landStack).
+const dropRing = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0xb8714a, roughness: 0.88, metalness: 0 }));
+dropRing.castShadow = true;
+dropRing.visible = false;
+pottery.group.add(dropRing);
+let drop = null; // 떨어지는 중이면 { start, built(닿은 뒤 쌓은 고리 수) }
 const canvas = stage.renderer.domElement;
 
 const state = {
@@ -221,6 +230,8 @@ function startLevel(index) {
   state.joined = false;
   state.merged = false;
   history.length = 0;
+  drop = null;
+  dropRing.visible = false;
   ui.hideResult();
   standView.group.visible = false;
   pottery.group.position.y = 0;
@@ -437,7 +448,52 @@ function checkIdle(now) {
   if (s === 'reset') go({ type: 'idle' });
 }
 
+// 쌓기: 지금 입구 반지름 그대로의 흙 고리(새 층)를 만들어 위에서 떨어뜨린다.
+function startStack() {
+  pushHistory(snapshot());
+  const built = Math.min(state.built + STACK_RINGS, maxBuilt());
+  const r = state.radii[state.built - 1];
+  const y0 = topY(state.built);
+  const y1 = topY(built);
+  // 토기 단면과 같은 순서(바깥 벽 → 둥근 윗면 → 안쪽 벽 → 둥근 아랫면)라 법선이 바깥을 향한다.
+  // 아랫면도 윗면처럼 반원으로 둥글려 흙 띠처럼 보이게 한다(내려앉으면 토기 입술과 겹쳐 가려진다).
+  const pts = [];
+  const half = (y, from) => {
+    for (let k = 0; k <= 12; k++) {
+      const a = from + (k / 12) * Math.PI;
+      pts.push(new THREE.Vector2(r - WALL / 2 + (WALL / 2) * Math.cos(a), y + (WALL / 2) * Math.sin(a)));
+    }
+  };
+  half(y1, 0); // 바깥 → 위 → 안쪽
+  half(y0, Math.PI); // 안쪽 → 아래 → 바깥
+  pts.push(pts[0].clone()); // 처음 점으로 닫는다
+  dropRing.geometry.dispose();
+  dropRing.geometry = new THREE.LatheGeometry(pts, 96);
+  dropRing.position.y = DROP_H;
+  dropRing.visible = true;
+  drop = { start: performance.now(), built };
+}
+
+// 떨어지는 흙 고리가 입구에 닿으면 토기의 새 층이 된다.
+function landStack() {
+  if (!drop) return;
+  state.built = drop.built;
+  drop = null;
+  dropRing.visible = false;
+  changed();
+}
+
+// 중력처럼 점점 빨라지며 떨어진다.
+function updateDrop(now) {
+  if (!drop) return;
+  const t = Math.min((now - drop.start) / DROP_MS, 1);
+  dropRing.position.y = DROP_H * (1 - t * t);
+  if (t >= 1) landStack();
+}
+
 function handleAction(id, value) {
+  // 떨어지는 중에 다른 버튼을 누르면 먼저 쌓기를 마친다(되돌리기·다음 단계가 쌓은 뒤 상태를 보게).
+  if (id !== 'stack') landStack();
   if (id === 'zoom:set') {
     stage.setZoom(value);
     ui.update({ zoom: stage.userZoom });
@@ -458,11 +514,9 @@ function handleAction(id, value) {
     resetPot();
     changed();
     ui.toast(MESSAGES.reset);
-  } else if (id === 'stack' && state.phase === 'shape' && state.built < maxBuilt()) {
+  } else if (id === 'stack' && !drop && state.phase === 'shape' && state.built < maxBuilt()) {
     // 지금 입구 그대로 위로 한 층 올린다. 아래 층들은 그대로 두고 조작할 수 있는 부분만 늘어난다.
-    pushHistory(snapshot());
-    state.built = Math.min(state.built + STACK_RINGS, maxBuilt());
-    changed();
+    startStack();
   } else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
   else if (id === 'next') nextPhase();
   else if (id === 'rotate:left') stage.rotateStep(-1);
@@ -679,6 +733,7 @@ canvas.addEventListener('pointerdown', (e) => {
     op = { kind: 'ui' };
   } else {
     stage.finishTween();
+    landStack(); // 떨어지는 중에 토기를 만지면 먼저 쌓기를 마친다
     const hit = state.tool === 'hole' || state.tool === 'pattern' || state.tool === 'smooth' ? stage.pick(x, y, pottery.mesh) : null;
     op = state.tool === 'shape' ? tryStartDeform(x, y) : null;
     // 굽기: 모닥불을 누르고 있는 동안 불이 세진다(프레임마다 updateFire 가 op 를 본다).
@@ -864,6 +919,7 @@ stage.renderer.setAnimationLoop((now) => {
     else if (op.kind === 'smooth') smoothAt(op);
   }
   if (!op && hover) updateHover();
+  updateDrop(now);
   updateFire(now, dt);
   checkIdle(now);
   stage.update(now);
