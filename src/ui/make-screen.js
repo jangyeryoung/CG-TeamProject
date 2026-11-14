@@ -74,7 +74,7 @@ export const makeScreen = {
     this.panels.edit.place(firing ? null : edit, dpr);
 
     // 아래 가운데: 진행 표시(모양 단계는 쌓은 높이, 굽기 단계는 불 세기)와 그 양옆의 돌려 보기 버튼.
-    // 진행 표시가 없는 단계에는 돌려 보기 버튼 둘만 가운데에 둔다.
+    // 진행 표시가 없는 단계에는 돌려 보기 버튼 둘만 가운데에 둔다. 굽기 단계는 카메라가 고정이라 돌려 보기 버튼이 없다.
     const nb = S(68);
     const gap = S(12);
     const gauged = shaping || firing;
@@ -82,9 +82,11 @@ export const makeScreen = {
     const gw = gauged ? Math.min(S(firing ? 520 : 440), W - 2 * (m + next.w + m + nb + gap)) : S(4);
     const gauge = { x: Math.round((W - gw) / 2), y: H - m - gh, w: gw, h: gh };
     const nav = { x: gauge.x - gap - nb, y: H - m - nb, w: gw + 2 * (gap + nb), h: nb };
-    this.addButton('rotate:left', 'nav', { x: nav.x, y: nav.y, w: nb, h: nb }, { icon: 'left' });
-    this.addButton('rotate:right', 'nav', { x: nav.x + nav.w - nb, y: nav.y, w: nb, h: nb }, { icon: 'right' });
-    this.panels.nav.place(nav, dpr);
+    if (!firing) {
+      this.addButton('rotate:left', 'nav', { x: nav.x, y: nav.y, w: nb, h: nb }, { icon: 'left' });
+      this.addButton('rotate:right', 'nav', { x: nav.x + nav.w - nb, y: nav.y, w: nb, h: nb }, { icon: 'right' });
+    }
+    this.panels.nav.place(firing ? null : nav, dpr);
     this.panels.gauge.place(gauged ? gauge : null, dpr);
     const bottom = gauged ? gauge.y : nav.y;
     this.toastAnchor = { cx: W / 2, bottom: bottom - m, maxW: W - 2 * m };

@@ -16,7 +16,7 @@ const VIEWS = {
   pattern: { zoom: 1, el: 0.24 }, // 무늬 도구: 모양 도구와 같은 시점(자동 확대 없음)
   smooth: { zoom: 1, el: 0.24 }, // 다듬기 도구: 모양 도구와 같은 시점
   join: { zoom: 1, el: 0.24 }, // 붙이기(레벨 3): 모양 도구와 같은 시점
-  fire: { zoom: 1.3, el: 0.2, dy: -0.35 }, // 굽기: 조금 물러나 아래로 내려 토기 밑의 모닥불까지 보이게
+  fire: { zoom: 1.3, el: 0.2, az: 0.5, dy: -0.35 }, // 굽기: 조금 물러나 아래로 내려 토기 밑의 모닥불까지 보이게. 정해진 방향에서 본다(돌려 볼 수 없다).
   // 재료 준비: 정해진 방향(az)에서 본다(돌려 볼 수 없다).
   // 4:3 화면에서도 바구니와 작업판 끝이 잘리지 않을 만큼 물러난다.
   riverbank: { zoom: 1, el: 0.4, az: 0, dy: -0.45 }, // 강가: 강둑의 점토와 뒤의 강이 함께 보이게
@@ -154,7 +154,10 @@ export class Stage {
 
   setMode(mode) {
     this.mode = mode;
-    this.animateTo({ dist: this.modeDist(mode), el: VIEWS[mode].el, az: VIEWS[mode].az ?? this.view.az, ty: this.targetY() + (VIEWS[mode].dy ?? 0) });
+    // 정해진 방향이 있으면 지금 방향에서 가장 가까운 쪽으로 돈다(여러 바퀴 돌려 둔 뒤에도 한 바퀴 안에서 멈추게).
+    const fixed = VIEWS[mode].az;
+    const az = fixed === undefined ? this.view.az : this.view.az + THREE.MathUtils.euclideanModulo(fixed - this.view.az + Math.PI, 2 * Math.PI) - Math.PI;
+    this.animateTo({ dist: this.modeDist(mode), el: VIEWS[mode].el, az, ty: this.targetY() + (VIEWS[mode].dy ?? 0) });
   }
 
   // 굽기 단계에서는 물레 받침을 치우고 그 자리에 모닥불을 둔다.
