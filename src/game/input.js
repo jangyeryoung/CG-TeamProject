@@ -80,7 +80,8 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     if (!op && state.tool === 'join' && !state.joined) op = { kind: 'join', lastY: y };
     if (!op && state.tool === 'zoom') op = { kind: 'pinch', mode: 'orbit', pointers: new Map([[e.pointerId, { x, y }]]) };
-    op ??= { kind: 'orbit', lastX: x, lastY: y };
+    // 굽기 단계는 화면을 돌려 볼 수 없다(카메라 고정): 모닥불 밖을 눌러도 아무 일도 없다.
+    op ??= state.tool === 'fire' ? { kind: 'poke' } : { kind: 'orbit', lastX: x, lastY: y };
   }
   op.id = e.pointerId;
   hover = null;

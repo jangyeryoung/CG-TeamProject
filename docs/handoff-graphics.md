@@ -52,7 +52,7 @@ npm test         # node --test tests/ (판정·흐름·단면 계산 테스트, 
 | `drop-ring.js` `DropRing` | 쌓기 때 위에서 떨어지는 흙 고리 |
 | `marks.js` `SurfaceMarks` | 편집 표시(잡은 영역·구멍 미리보기·구멍 자리). 조명 영향 없음(`MeshBasicMaterial`, `toneMapped: false`) |
 | `pattern-texture.js` `PatternTexture` | 무늬 홈 깊이 텍스처(캔버스 1024×512, 펼친 바깥 벽) |
-| `campfire.js` `Campfire` | 모닥불(돌·장작·불꽃·점광원)과 **굽기 중 토기 색 변화** |
+| `campfire.js` `Campfire` | 노천 소성 불 자리(얕은 구덩이·바닥에 깐 땔감·둘레에 기댄 짚단과 잔가지·불꽃·점광원), 굽기 장면의 바깥 공터 배경, **굽기 중 토기 색 변화** |
 | `geometry.js` | 회전체 메시가 함께 쓰는 격자 인덱스·둘레 분할 |
 | `prep-clay.js` | 재료 준비 장면의 흙: 눌리고 파이는 흙덩이(`ClayBlob`), 굴려 늘이는 흙띠(`ClayCoil`). 정점 색으로 물기·얼룩 표현 |
 | `prep-outdoor.js` `Riverbank` | 재료 준비 1(점토 캐기): 하늘·땅·강·나무와 점토 둔덕, 돌괭이, 바구니 |
