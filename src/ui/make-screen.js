@@ -1,14 +1,14 @@
-import { setFont, wrapText, drawLines } from './text.js';
+import { setFont, wrapText } from './text.js';
 import { ZOOM_MIN, ZOOM_MAX } from '../render/scene.js';
-import { HOLE_SIZES } from '../core/pottery.js';
-import { drawGoalPot, drawSlab } from './workshop-art.js';
+import { HOLE_SIZES, BASE_RINGS } from '../core/pottery.js';
+import { drawSlab } from './workshop-art.js';
 import { PATTERN_KINDS } from '../core/patterns.js';
 import { COLOR, LEDGE, measureCtx } from './base.js';
 
-// 제작 화면: 왼쪽 툴바·옵션 패널, 위쪽 제목 카드·도구 안내·부분 고르기, 오른쪽 힌트 드롭다운·쌓기·다음 단계,
-// 아래 회전 버튼. CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
-
-const HINT_ART = 80; // 동작 삽화 너비
+// 제작 화면. 재료 준비 화면(prep-screen.js)과 같은 짜임이다: 위 가운데 안내 카드(몇 번째 단계인지 + 할 일 한 문장),
+// 아래 가운데 그 단계의 진행 표시(양옆에 돌려 보기 버튼), 오른쪽 아래 다음 단계.
+// 제작에만 있는 것: 왼쪽 위 도구 고르기(+옵션), 왼쪽 아래 되돌리기, 오른쪽 위 힌트(목표 모양·조건), 모양 단계의 쌓기.
+// CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
 
 // 도구 버튼의 이름과 아이콘. 어떤 도구가 보일지는 제작 단계가 정한다(state.tools).
 const TOOL_INFO = {
@@ -18,102 +18,93 @@ const TOOL_INFO = {
   fire: ['굽기', 'fire'],
   hole: ['구멍', 'hole'],
   pattern: ['무늬', 'pattern'],
-  zoom: ['확대·축소', 'zoom'],
+  zoom: ['크게 보기', 'zoom'],
 };
 
-const SIDE_W = 200; // 제작 화면 오른쪽 열(힌트·제출 버튼) 너비
+const SIDE_W = 200; // 오른쪽 아래 버튼(쌓기·다음 단계) 너비
 
 export const makeScreen = {
   // 반환값 없이 this.free(도자기를 보여 줄 빈 영역)를 정한다.
   layoutMake(S, m) {
     const { W, H, dpr } = this;
-    const tool = { x: m, y: m, w: S(128), h: H - 2 * m };
+    const { phase, hint, partNames, tools } = this.state;
+    const shaping = phase === 'shape';
+    const firing = phase === 'fire';
+
+    // 위 가운데: 안내 카드. 양옆에 도구 고르기(+옵션)와 힌트 버튼 자리를 남긴다.
+    const pad = S(16);
+    const tp = S(10);
+    const tw = S(104);
     const optW = S(150);
-    // 옵션 패널 자리는 항상 비워 둬 도자기 위치가 흔들리지 않게 한다.
-    const left = tool.x + tool.w + S(8) + optW + m;
-    // 제작 화면: 오른쪽 열에는 힌트 버튼(위)과 제출 버튼(아래)만 둔다. 펼친 힌트는 도자기 영역 위에 겹친다.
-    const area = { x: left, y: m, w: W - left - m - S(SIDE_W) - m, h: H - 2 * m };
+    const cw = Math.min(S(700), W - 2 * (m + tw + 2 * tp + S(8) + optW + m));
+    setFont(measureCtx, S(21), 500);
+    this.cardLines = wrapText(measureCtx, hint.text, cw - 2 * pad);
+    const card = { x: Math.round((W - cw) / 2), y: m, w: cw, h: pad + S(40) + S(8) + S(40) + this.cardLines.length * S(29) + pad + S(LEDGE) };
+    let top = card.y + card.h;
 
-    // 왼쪽 위: 무엇을 만들지(레벨 번호, 토기 이름, 설명 한두 문장)
-    const headerX = tool.x + tool.w + S(12);
-    const headerEnd = W - m - S(124 + 12);
-    const titleW = Math.min(S(360), Math.round((headerEnd - headerX) * .42));
-    const titlePad = S(14);
-    setFont(measureCtx, S(16), 500);
-    this.titleDesc = wrapText(measureCtx, this.state.goal?.description ?? '', titleW - 2 * titlePad - S(16));
-    const title = { x: headerX, y: area.y, w: titleW, h: titlePad * 2 + S(30) + this.titleDesc.length * S(23) + S(LEDGE) };
-
-    // 그 오른쪽 남은 자리: 도구 안내
-    const hintLeft = title.x + title.w + S(12);
-    const hintW = Math.min(headerEnd - hintLeft, S(660));
-    const hintPad = S(14);
-    setFont(measureCtx, S(17), 500);
-    const hintTextW = hintW - 2 * hintPad - S(HINT_ART + 12);
-    this.hintLines = wrapText(measureCtx, this.state.hint.text, hintTextW);
-    setFont(measureCtx, S(15), 500);
-    this.hintSubLines = wrapText(measureCtx, this.state.hint.sub, hintTextW);
-    const hint = {
-      x: hintLeft,
-      y: area.y,
-      w: hintW,
-      h: hintPad * 2 + S(26) + this.hintLines.length * S(24) + this.hintSubLines.length * S(20) + S(LEDGE),
-    };
-
-    // 하단 회전 버튼
-    const nb = S(68);
-    const gap = S(28);
-    const nav = { x: Math.round(area.x + area.w / 2 - nb - gap / 2), y: area.y + area.h - nb, w: nb * 2 + gap, h: nb };
-    this.addButton('rotate:left', 'nav', { x: nav.x, y: nav.y, w: nb, h: nb }, { icon: 'left' });
-    this.addButton('rotate:right', 'nav', { x: nav.x + nb + gap, y: nav.y, w: nb, h: nb }, { icon: 'right' });
-    this.toastAnchor = { cx: area.x + area.w / 2, bottom: nav.y - m, maxW: area.w };
-
-    let top = Math.max(title.y + title.h, hint.y + hint.h);
-    // 부분 고르기(레벨 3): 안내 글 아래 가운데에 받침 기둥/접시 버튼. 버튼은 모양 단계에만 보이지만,
+    // 부분 고르기(제기형 토기): 카드 아래 가운데에 받침 기둥/접시 버튼. 버튼은 모양 단계에만 보이지만,
     // 자리는 레벨 내내 비워 두어 단계가 바뀌어도 도자기 위치가 흔들리지 않게 한다.
-    const names = this.state.partNames;
-    if (names) {
+    if (partNames) {
       const bw = S(150);
       const bh = S(64);
       const gap = S(10);
-      const pad = S(8);
-      const w = names.length * bw + (names.length - 1) * gap + 2 * pad;
-      const r = { x: Math.round(area.x + (area.w - w) / 2), y: top + S(10), w, h: bh + 2 * pad + S(LEDGE) };
-      const shown = this.state.phase === 'shape';
-      if (shown) names.forEach((label, i) => this.addButton(`part:${i}`, 'parts', { x: r.x + pad + i * (bw + gap), y: r.y + pad, w: bw, h: bh }, { label }));
-      this.panels.parts.place(shown ? r : null, dpr);
+      const p = S(8);
+      const w = partNames.length * bw + (partNames.length - 1) * gap + 2 * p;
+      const r = { x: Math.round((W - w) / 2), y: top + S(10), w, h: bh + 2 * p + S(LEDGE) };
+      if (shaping) partNames.forEach((label, i) => this.addButton(`part:${i}`, 'parts', { x: r.x + p + i * (bw + gap), y: r.y + p, w: bw, h: bh }, { label }));
+      this.panels.parts.place(shaping ? r : null, dpr);
       top = r.y + r.h;
     } else this.panels.parts.place(null, dpr);
-    this.free = { x: area.x, y: top, w: area.w, h: nav.y - top };
 
-    this.layoutToolbar(tool, S);
-    const options = this.layoutOptions(tool, optW, S, m, title.y + title.h + S(8));
-    this.layoutHint(S, m, hint.y + hint.h);
-    this.panels.toolbar.place(tool, dpr);
-    this.panels.options.place(options, dpr);
-    this.panels.title.place(title, dpr);
-    this.panels.hint.place(hint, dpr);
+    // 오른쪽 아래: 다음 단계(마지막 단계면 완성하기), 모양 단계에는 그 위에 쌓기.
+    // 굽기 단계에는 버튼이 없다(다 구워지면 저절로 완성된다).
+    const bh = S(72);
+    const next = { x: W - m - S(SIDE_W), y: H - m - bh, w: S(SIDE_W), h: bh };
+    const stack = { ...next, y: next.y - bh - S(12) };
+    if (shaping) this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
+    if (!firing) this.addButton('next', 'submit', next, { label: this.state.lastPhase ? '완성하기' : '다음 단계', icon: this.state.lastPhase ? 'submit' : 'next', primary: true });
+    this.panels.stack.place(shaping ? stack : null, dpr);
+    this.panels.submit.place(firing ? null : next, dpr);
+
+    // 왼쪽 아래: 되돌리기, 모양 단계에는 처음부터(빚은 것을 모두 버림)도. 굽기는 되돌릴 작업이 없다.
+    const ew = S(96);
+    const edit = { x: m, y: next.y, w: shaping ? 2 * ew + S(8) : ew, h: bh };
+    if (!firing) this.addButton('undo', 'edit', { ...edit, w: ew }, { label: '되돌리기', icon: 'undo' });
+    if (shaping) this.addButton('reset', 'edit', { ...edit, x: edit.x + ew + S(8), w: ew }, { label: '처음부터', icon: 'reset' });
+    this.panels.edit.place(firing ? null : edit, dpr);
+
+    // 아래 가운데: 진행 표시(모양 단계는 쌓은 높이, 굽기 단계는 불 세기)와 그 양옆의 돌려 보기 버튼.
+    // 진행 표시가 없는 단계에는 돌려 보기 버튼 둘만 가운데에 둔다.
+    const nb = S(68);
+    const gap = S(12);
+    const gauged = shaping || firing;
+    const gh = (firing ? S(118) : S(72)) + S(LEDGE);
+    const gw = gauged ? Math.min(S(firing ? 520 : 440), W - 2 * (m + next.w + m + nb + gap)) : S(4);
+    const gauge = { x: Math.round((W - gw) / 2), y: H - m - gh, w: gw, h: gh };
+    const nav = { x: gauge.x - gap - nb, y: H - m - nb, w: gw + 2 * (gap + nb), h: nb };
+    this.addButton('rotate:left', 'nav', { x: nav.x, y: nav.y, w: nb, h: nb }, { icon: 'left' });
+    this.addButton('rotate:right', 'nav', { x: nav.x + nav.w - nb, y: nav.y, w: nb, h: nb }, { icon: 'right' });
     this.panels.nav.place(nav, dpr);
-  },
+    this.panels.gauge.place(gauged ? gauge : null, dpr);
+    const bottom = gauged ? gauge.y : nav.y;
+    this.toastAnchor = { cx: W / 2, bottom: bottom - m, maxW: W - 2 * m };
+    this.free = { x: m, y: top, w: W - 2 * m, h: bottom - top };
 
-  layoutToolbar(r, S) {
-    const pad = S(12);
-    const x = r.x + pad;
-    const w = r.w - 2 * pad;
-    let y = r.y + pad + S(20);
+    // 왼쪽 위: 도구 고르기(지금 단계의 도구 + 크게 보기)와 고른 도구의 옵션.
+    // 도구가 하나뿐인 단계(굽기)에는 고를 것이 없으므로 두지 않는다.
+    const th = S(92);
+    const dock = { x: m, y: m, w: tw + 2 * tp, h: tp + tools.length * (th + tp) + S(LEDGE) };
     this.toolY = {};
-    for (const tool of this.state.tools) {
+    if (tools.length > 1) tools.forEach((tool, i) => {
       const [label, icon] = TOOL_INFO[tool];
-      this.addButton(`tool:${tool}`, 'toolbar', { x, y, w, h: S(96) }, { label, icon });
+      const y = dock.y + tp + i * (th + tp);
+      this.addButton(`tool:${tool}`, 'toolbar', { x: dock.x + tp, y, w: tw, h: th }, { label, icon });
       this.toolY[`tool:${tool}`] = y;
-      y += S(96) + S(12);
-    }
-    const bh = S(76);
-    const by = r.y + r.h - pad - S(18) - bh;
-    // '처음부터'(빚은 것을 모두 버림)는 모양 단계에만 둔다. 다른 단계에서는 되돌리기만.
-    const shaping = this.state.phase === 'shape';
-    if (shaping) this.addButton('reset', 'toolbar', { x, y: by, w, h: bh }, { label: '처음부터', icon: 'reset' });
-    if (this.state.phase === 'fire') return; // 굽기는 되돌릴 작업이 없다.
-    this.addButton('undo', 'toolbar', { x, y: shaping ? by - bh - S(12) : by, w, h: bh }, { label: '되돌리기', icon: 'undo' });
+    });
+    this.panels.toolbar.place(tools.length > 1 ? dock : null, dpr);
+    this.panels.options.place(this.layoutOptions(dock, optW, S, m, m), dpr);
+    this.panels.title.place(card, dpr);
+    this.layoutHint(S, m, shaping ? stack.y : firing ? gauge.y : next.y);
   },
 
   // 선택한 도구 오른쪽에 붙는 옵션 패널(하위 탭). 옵션이 없는 도구는 null.
@@ -143,27 +134,13 @@ export const makeScreen = {
     return r;
   },
 
-  // 오른쪽 위 힌트 버튼(누르면 펼치고 접음), 그 아래 드롭다운(단면 그림 + 조건 줄), 오른쪽 아래 제출 버튼
-  // hintBottom: 위쪽 안내 글의 아래 끝 — 펼친 드롭다운이 안내 글을 가리지 않게 그 아래에서 시작한다.
-  layoutHint(S, m, hintBottom) {
-    const { W, H, dpr } = this;
+  // 오른쪽 위 힌트 버튼(누르면 펼치고 접음)과 그 아래 드롭다운(토기 이름 + 목표 모양 단면 그림 + 조건 줄).
+  // bottom: 드롭다운이 내려올 수 있는 아래 끝(오른쪽 아래 버튼 위)
+  layoutHint(S, m, bottom) {
+    const { W, dpr } = this;
     const btn = { x: W - m - S(124), y: m, w: S(124), h: S(76) };
-    const submit = { x: W - m - S(SIDE_W), y: H - m - S(72), w: S(SIDE_W), h: S(72) };
-    const stack = { ...submit, y: submit.y - S(72) - S(12) };
     this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'hint' });
-    // 쌓기는 모양 단계에만. 아래 버튼은 다음 단계로 넘어가고, 마지막 단계에서는 완성한다(앞으로만 간다).
-    const shaping = this.state.phase === 'shape';
-    if (shaping) this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
-    // 굽기 단계에는 완성 버튼 대신 불 세기 막대를 둔다(다 구워지면 저절로 완성된다).
-    const firing = this.state.phase === 'fire';
-    const fireH = Math.min(S(430), H - 2 * m - btn.h - S(12));
-    const fire = firing ? { x: submit.x, y: H - m - fireH, w: submit.w, h: fireH } : null;
-    const label = this.state.lastPhase ? '완성하기' : '다음 단계';
-    if (!firing) this.addButton('next', 'submit', submit, { label, icon: this.state.lastPhase ? 'submit' : 'next', primary: true });
     this.panels.hintBtn.place(btn, dpr);
-    this.panels.stack.place(shaping ? stack : null, dpr);
-    this.panels.submit.place(firing ? null : submit, dpr);
-    this.panels.fire.place(fire, dpr);
     if (!this.state.hintOpen) {
       this.panels.goal.place(null, dpr);
       this.panels.chart.place(null, dpr);
@@ -172,15 +149,17 @@ export const makeScreen = {
     const pad = S(16);
     const w = Math.min(S(320), W - 2 * m);
     const textW = w - 2 * pad - S(34);
+    const headH = S(34);
     const chartH = S(190);
     setFont(measureCtx, S(20), 'display');
     const lines = this.state.checks.map((c) => wrapText(measureCtx, c.label, textW));
     const listH = lines.reduce((h, l) => h + l.length * S(27) + S(14), 0);
-    const top = Math.max(btn.y + btn.h, hintBottom) + S(10);
-    const r = { x: W - m - w, y: top, w, h: Math.min(pad + chartH + S(16) + listH + pad + S(LEDGE), (fire?.y ?? stack.y) - S(10) - top) };
-    this.hintLayout = { pad, textW, lines, listY: pad + chartH + S(16) };
+    const top = btn.y + btn.h + S(10);
+    const listY = pad + headH + chartH + S(16);
+    const r = { x: W - m - w, y: top, w, h: Math.min(listY + listH + pad + S(LEDGE), bottom - S(10) - top) };
+    this.hintLayout = { pad, textW, lines, listY };
     this.panels.goal.place(r, dpr);
-    this.panels.chart.place({ x: r.x + pad, y: r.y + pad, w: w - 2 * pad, h: chartH }, dpr);
+    this.panels.chart.place({ x: r.x + pad, y: r.y + pad + headH, w: w - 2 * pad, h: chartH }, dpr);
   },
 
   drawParts(ctx, r) {
@@ -237,63 +216,33 @@ export const makeScreen = {
     for (const i of [-1, 0, 1]) ctx.fillRect(x + i * 5 * s - s, ty - 5 * s, 2 * s, 8 * s);
   },
 
-  // 왼쪽 위 제목 카드: 토기 이름, 무엇을 만드는지
-  drawTitle(ctx, r) {
-    const s = this.s;
-    const pad = 14 * s;
-    const { goal } = this.state;
-    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    ctx.textAlign = 'left';
-    // 가장자리에 찍은 빗살
-    const tx = pad + 16 * s;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(7 * s, pad, 12 * s, r.h - 2 * pad - LEDGE * s);
-    ctx.clip();
-    ctx.strokeStyle = '#aa7348';
-    ctx.lineWidth = 2.7 * s;
-    ctx.beginPath();
-    for (let y = pad - 8 * s; y < r.h - pad; y += 13 * s) {
-      ctx.moveTo(7 * s, y);
-      ctx.lineTo(19 * s, y + 10 * s);
-      ctx.lineTo(7 * s, y + 20 * s);
-    }
-    ctx.stroke();
-    ctx.restore();
-    const gx = r.w - pad - 32 * s;
-    ctx.fillStyle = '#a77649';
-    ctx.fillRect(gx - 38 * s, pad, 1.5 * s, 45 * s);
-    drawGoalPot(ctx, goal, gx, pad + 20 * s, 45 * s);
-    ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 26 * s, 'display');
-    ctx.fillText(goal?.name ?? '', tx, pad);
-    ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 16 * s, 500);
-    drawLines(ctx, this.titleDesc, tx, pad + 30 * s, 23 * s);
+  // 안내 카드: 제작 단계 중 어디인지, 지금 도구의 제목과 할 일 한 문장
+  drawMakeCard(ctx, r) {
+    const { stepIndex, stepCount, hint } = this.state;
+    this.drawCard(ctx, r, { count: stepCount, step: stepIndex, done: false, title: hint.title, lines: this.cardLines });
   },
 
-  drawHint(ctx, r) {
+  // 진행 표시: 모양 단계는 끝까지 쌓아야 넘어가므로 쌓은 높이를, 굽기 단계는 불 세기와 구운 정도를 보여 준다.
+  drawGauge(ctx, r) {
     const s = this.s;
-    const pad = 14 * s;
+    const pad = 22 * s;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    // 다듬기·붙이기는 따로 삽화가 없어 손가락으로 겉면을 긋는 무늬 삽화를, 굽기는 누르는 구멍 삽화를 쓴다.
-    const art = { smooth: 'pattern', join: 'pattern', fire: 'hole' }[this.state.tool] ?? this.state.tool;
-    const picture = this.art[`gesture-${art}`];
-    const width = HINT_ART * s;
-    if (picture) {
-      const height = width * picture.height / picture.width;
-      ctx.drawImage(picture, pad, (r.h - height) / 2, width, height);
+    ctx.textBaseline = 'middle';
+    const x1 = r.w - pad - 112 * s; // 오른쪽 글 자리를 뺀 막대 끝
+    if (this.state.phase === 'fire') {
+      this.drawFireGauge(ctx, r, pad, pad + 92 * s, x1);
+      return;
     }
-    const tx = pad + width + 12 * s;
+    const { built, maxBuilt } = this.state;
+    const value = (built - BASE_RINGS) / (maxBuilt - BASE_RINGS);
+    const cy = (r.h - LEDGE * s) / 2;
     ctx.textAlign = 'left';
     ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 21 * s, 'display');
-    ctx.fillText(this.state.hint.title, tx, pad);
-    ctx.fillStyle = COLOR.ink;
-    setFont(ctx, 17 * s, 500);
-    let y = drawLines(ctx, this.hintLines, tx, pad + 26 * s, 24 * s);
-    ctx.fillStyle = COLOR.sub;
-    setFont(ctx, 15 * s, 500);
-    drawLines(ctx, this.hintSubLines, tx, y, 20 * s);
+    setFont(ctx, 23 * s, 'display');
+    ctx.fillText('쌓은 높이', pad, cy);
+    this.drawBar(ctx, pad + 108 * s, x1 + 36 * s, cy, value);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = value >= 1 ? COLOR.ok : COLOR.ink;
+    ctx.fillText(`${Math.round(value * 100)}%`, r.w - pad, cy);
   },
 };

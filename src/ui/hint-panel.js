@@ -12,6 +12,11 @@ export const hintPanel = {
     const L = this.hintLayout;
     const { checks, live } = this.state;
     drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
+    // 머리: 무엇을 만드는지(토기 이름)
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COLOR.ink;
+    setFont(ctx, 23 * s, 'display');
+    ctx.fillText(this.state.goal?.name ?? '', L.pad, L.pad);
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, L.listY, r.w, r.h - L.listY);

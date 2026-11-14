@@ -2,7 +2,7 @@ import { LEVELS } from '../core/goals.js';
 import { topY, FLOOR, HEIGHT, HOLE_SIZES, holeSlots, wallAt } from '../core/pottery.js';
 import { stage, pottery, marks, ui } from './world.js';
 import { state, snapshot, pushHistory, canUndo, chartState, hintLive } from './state.js';
-import { HINTS, ORBIT_HINT } from './texts.js';
+import { HINTS } from './texts.js';
 
 // 상태를 화면(토기 메시·편집 표시·UI)에 반영한다.
 
@@ -43,7 +43,7 @@ export function setTool(tool) {
   updateSlots();
   marks.hide();
   stage.setMode(tool);
-  ui.update({ tool, hint: { ...HINTS[tool], sub: ORBIT_HINT } });
+  ui.update({ tool, hint: HINTS[tool] });
 }
 
 // 화면 (x, y) 아래의 토기(hit)와 옆벽(wall: 표면 좌표·면, 옆벽이 아니면 null)
