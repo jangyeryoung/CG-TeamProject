@@ -7,6 +7,7 @@ import { resize } from './game/layout.js';
 import { showFlowText, checkIdle } from './game/screens.js';
 import { updateDrop } from './game/stages/stack.js';
 import { updateFire } from './game/stages/fire.js';
+import { updatePrep } from './game/stages/prep.js';
 
 // 시작점: UI 버튼 연결, 화면 크기, 첫 화면, 매 프레임 루프.
 // 폴더: core/ 순수 계산(Node 테스트), render/ 3D 그래픽스, ui/ 2D 화면 UI, game/ 게임 진행(단계별 동작은 game/stages/).
@@ -29,6 +30,7 @@ stage.renderer.setAnimationLoop((now) => {
   runFrame();
   updateDrop(now);
   updateFire(now, dt, currentOp()?.kind === 'fire');
+  updatePrep(now, dt);
   checkIdle(now, Boolean(currentOp()));
   stage.update(now);
   ui.frame(now);

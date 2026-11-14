@@ -8,7 +8,10 @@ test('시작부터 엔딩까지: 시작할 때 고른 레벨 하나만 한다', 
   f = step(f, { type: 'start', level: 1 }, content);  assert.deepEqual([f.scene, f.level], ['story', 1]);
   f = step(f, { type: 'tap' }, content);    assert.equal(f.line, 1);
   f = step(f, { type: 'tap' }, content);    assert.deepEqual([f.scene, f.level], ['intro', 1]);
-  f = step(f, { type: 'skip' }, content);   assert.equal(f.scene, 'make');
+  f = step(f, { type: 'skip' }, content);   assert.equal(f.scene, 'prep'); // 설명 뒤에는 재료 준비
+  assert.equal(step(f, { type: 'tap' }, content), f);              // 재료 준비는 누르거나 건너뛰어 넘기지 않는다
+  assert.equal(step(f, { type: 'skip' }, content), f);
+  f = step(f, { type: 'prepared' }, content); assert.equal(f.scene, 'make');
   f = step(f, { type: 'submit', pass: false }, content); assert.equal(f.scene, 'result');
   assert.equal(step(f, { type: 'next' }, content), f);            // 실패 시 넘어갈 수 없음
   assert.equal(step(f, { type: 'restart' }, content).scene, 'make'); // 설명 다시 안 봄

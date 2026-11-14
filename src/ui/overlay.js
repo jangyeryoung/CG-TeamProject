@@ -2,10 +2,45 @@ import { setFont, wrapText, drawLines } from './text.js';
 import { drawSlab } from './workshop-art.js';
 import { COLOR, measureCtx } from './base.js';
 
-// 어느 화면 위에나 덮이는 것: 토스트(짧은 알림)와 무조작 카운트다운.
+// 어느 화면 위에나 덮이는 것: 토스트(짧은 알림), 무조작 카운트다운, 장면 전환 가림막.
 // CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
 
+const FADE_MS = 240; // 장면 전환: 덮는 시간(걷는 시간도 같다)
+
 export const overlays = {
+  // 장면 전환: 화면을 잠깐 어둡게 덮고, 다 덮였을 때 change 를 불러 장면을 바꾼 뒤 다시 걷는다.
+  // 덮여 있는 동안에는 누르는 것을 받지 않는다(canvas-ui.js pointerDown).
+  fadeThrough(change) {
+    this.fade = { start: performance.now(), change };
+    this.setPressed(null);
+    this.placeFade();
+  },
+
+  placeFade() {
+    if (!this.W) return;
+    this.panels.fade.place(this.fade ? { x: 0, y: 0, w: this.W, h: this.H } : null, this.dpr);
+  },
+
+  stepFade(now) {
+    const f = this.fade;
+    if (!f) return;
+    const k = (now - f.start) / FADE_MS;
+    if (k >= 1 && f.change) {
+      const { change } = f;
+      f.change = null;
+      change();
+    }
+    if (k >= 2) {
+      this.fade = null;
+      this.placeFade();
+    } else this.panels.fade.material.opacity = Math.max(0, k < 1 ? k : 2 - k);
+  },
+
+  drawFade(ctx, r) {
+    ctx.fillStyle = '#2a1a10';
+    ctx.fillRect(0, 0, r.w, r.h);
+  },
+
   toast(text) {
     this.toastText = text;
     this.toastUntil = performance.now() + 2800;

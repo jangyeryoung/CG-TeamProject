@@ -109,7 +109,7 @@ function setPhase(i) {
   changed();
   // 도구 목록과 고른 도구를 함께 넘겨 배치가 사라진 도구를 기준으로 계산되지 않게 한다.
   // 굽기 단계는 모닥불만 누르면 되므로 확대·축소 도구를 두지 않는다.
-  ui.update({ phase, tools: phase === 'fire' ? tools : [...tools, 'zoom'], tool: tools[0], lastPhase: i === list.length - 1 });
+  ui.update({ phase, tools: phase === 'fire' ? tools : [...tools, 'zoom'], tool: tools[0], lastPhase: i === list.length - 1, stepIndex: i, stepCount: list.length });
   setTool(tools[0]);
 }
 

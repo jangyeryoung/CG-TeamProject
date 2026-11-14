@@ -5,6 +5,7 @@ import { MESSAGES } from './texts.js';
 import { switchPart, nextPhase } from './phases.js';
 import { go } from './screens.js';
 import { startStack, landStack, isDropping } from './stages/stack.js';
+import { nextPrep } from './stages/prep.js';
 
 // UI 버튼(id)을 게임 동작으로 바꾼다.
 export function handleAction(id, value) {
@@ -37,6 +38,8 @@ export function handleAction(id, value) {
   else if (id === 'rotate:right') stage.rotateStep(1);
   else if (id === 'result:restart') go({ type: 'restart' });
   else if (id === 'result:next') go({ type: 'next' });
-  else if (id.startsWith('dev:level:')) go({ type: 'jump', level: Number(id.slice(10)) });
+  else if (id === 'prep:next') {
+    if (nextPrep()) go({ type: 'prepared' }); // 마지막 장면까지 마쳤으면 제작으로
+  } else if (id.startsWith('dev:level:')) go({ type: 'jump', level: Number(id.slice(10)) });
   else if (id.startsWith('flow:')) go({ type: id.slice(5) });
 }

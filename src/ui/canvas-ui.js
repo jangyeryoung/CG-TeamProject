@@ -9,39 +9,44 @@ import { hintPanel } from './hint-panel.js';
 import { firePanel } from './fire-panel.js';
 import { resultScreen } from './result-screen.js';
 import { textScreen } from './text-screen.js';
+import { prepScreen } from './prep-screen.js';
 import { overlays } from './overlay.js';
 
 // 화면 UI 도 3D 와 같은 WebGL 캔버스 하나에 그린다.
 // 패널마다 2D 캔버스에 그린 그림을 텍스처로 올리고, 픽셀 단위 직교 카메라로 3D 장면 위에 덮는다.
 // 내용이 바뀐 패널만 다시 그린다. 버튼 판정도 같은 캔버스의 포인터 좌표로 한다.
 // 이 파일은 상태·배치 순서·입력·버튼 그리기를 맡고, 화면마다의 배치와 그림은 화면별 모듈에 있다.
-// 화면별 모듈(make-screen·hint-panel·fire-panel·result-screen·text-screen·overlay)은 메서드 묶음을 내보내고, 맨 아래에서 CanvasUI 에 섞어 넣는다.
+// 화면별 모듈(make-screen·hint-panel·fire-panel·result-screen·text-screen·prep-screen·overlay)은 메서드 묶음을 내보내고, 맨 아래에서 CanvasUI 에 섞어 넣는다.
 
 // 상태 항목이 바뀌면 다시 그릴 패널
 const DEPENDS = {
   tool: ['toolbar', 'options'],
+  stepIndex: ['title'],
+  stepCount: ['title'],
   holeSize: ['options'],
   part: ['parts'],
   patternKind: ['options'],
   zoom: ['options'],
-  canUndo: ['toolbar'],
-  goal: ['title', 'goal', 'chart'],
+  canUndo: ['edit'],
+  goal: ['goal', 'chart'],
   checks: ['goal'],
   live: ['goal'],
   radii: ['chart'],
-  built: ['chart', 'stack'],
-  maxBuilt: ['chart', 'stack'],
+  built: ['chart', 'stack', 'gauge'],
+  maxBuilt: ['chart', 'stack', 'gauge'],
   holes: ['chart'],
   guide: ['chart'],
-  hint: ['hint'],
-  phase: ['toolbar', 'stack', 'submit'],
+  hint: ['title'],
+  phase: ['toolbar', 'stack', 'submit', 'gauge', 'edit'],
   tools: ['toolbar'],
   lastPhase: ['submit'],
-  fire: ['fire'],
+  fire: ['gauge'],
 };
 
 // 제작 화면에만 있는 패널(결과창·글 화면에서는 숨긴다)
-const MAKE_PANELS = ['toolbar', 'options', 'title', 'hint', 'nav', 'hintBtn', 'goal', 'chart', 'stack', 'submit', 'parts', 'fire'];
+const MAKE_PANELS = ['toolbar', 'options', 'title', 'edit', 'nav', 'gauge', 'hintBtn', 'goal', 'chart', 'stack', 'submit', 'parts'];
+// 재료 준비 화면에만 있는 패널('다음' 버튼은 제작 화면의 submit 패널을 함께 쓴다)
+const PREP_PANELS = ['prepCard', 'prepGauge', 'prepDev'];
 
 export class CanvasUI {
   constructor(onAction) {
@@ -53,6 +58,8 @@ export class CanvasUI {
       phase: 'shape', // 제작 단계 'shape' | 'smooth' | 'decorate' | 'join' | 'fire'
       tools: ['shape', 'zoom'], // 지금 단계에서 보이는 도구
       lastPhase: false, // 마지막 단계면 오른쪽 아래 버튼이 '완성하기'
+      stepIndex: 0, // 지금 단계가 몇 번째인지(안내 카드의 단계 표시)
+      stepCount: 1,
       holeSize: 'medium',
       patternKind: 'free',
       part: 0, // 레벨 3 모양 단계에서 빚는 부분
@@ -68,8 +75,8 @@ export class CanvasUI {
       maxBuilt: RINGS, // 쌓을 수 있는 고리 수(레벨 3 의 부분은 더 적다)
       guide: null,
       holes: [],
-      hint: { title: '', text: '', sub: '' },
-      fire: null, // 굽기 단계의 { heat, baked } — 오른쪽 불 세기 막대
+      hint: { title: '', text: '' }, // 안내 카드의 제목과 할 일 한 문장
+      fire: null, // 굽기 단계의 { heat, baked } — 아래 가운데 불 세기 막대
     };
     this.art = loadWorkshopArt(() => {
       for (const panel of Object.values(this.panels)) panel.dirty = true;
@@ -82,6 +89,8 @@ export class CanvasUI {
     this.text = null; // 글 화면 { title, line?, button?, skip? }
     this.textTap = false; // 글 화면에서 버튼이 아닌 곳을 눌렀는지
     this.countdown = null; // 무조작 경고의 남은 초
+    this.prep = null; // 재료 준비 화면 { step, key, title, text, doneText, done, value, dev } (prep-screen.js)
+    this.fade = null; // 장면 전환 가림막 { start, change } (overlay.js)
 
     const P = (order, fn) => new Panel(this.scene, order, fn);
     this.panels = {
@@ -93,14 +102,18 @@ export class CanvasUI {
       chart: P(3, (c, r) => this.drawChart(c, r)),
       stack: P(1, (c, r) => this.drawButtons(c, r, 'stack')),
       submit: P(1, (c, r) => this.drawButtons(c, r, 'submit')),
-      fire: P(1, (c, r) => this.drawFire(c, r)),
-      title: P(1, (c, r) => this.drawTitle(c, r)),
-      hint: P(1, (c, r) => this.drawHint(c, r)),
+      gauge: P(2, (c, r) => this.drawGauge(c, r)),
+      edit: P(1, (c, r) => this.drawButtons(c, r, 'edit')),
+      title: P(1, (c, r) => this.drawMakeCard(c, r)),
       nav: P(1, (c, r) => this.drawButtons(c, r, 'nav')),
       result: P(1, (c, r) => this.drawResult(c, r)),
       toast: P(3, (c, r) => this.drawToast(c, r)),
       text: P(4, (c, r) => this.drawText(c, r)),
       countdown: P(5, (c, r) => this.drawCountdown(c, r)),
+      prepCard: P(1, (c, r) => this.drawPrepCard(c, r)),
+      prepGauge: P(1, (c, r) => this.drawPrepGauge(c, r)),
+      prepDev: P(1, (c, r) => this.drawButtons(c, r, 'prepDev')),
+      fade: P(6, (c, r) => this.drawFade(c, r)),
     };
   }
 
@@ -149,9 +162,10 @@ export class CanvasUI {
     this.camera.updateProjectionMatrix();
     this.buttons = [];
     this.placeCountdown();
+    this.placeFade();
 
     if (this.text) {
-      for (const p of [...MAKE_PANELS, 'result']) this.panels[p].place(null, dpr);
+      for (const p of [...MAKE_PANELS, ...PREP_PANELS, 'result']) this.panels[p].place(null, dpr);
       this.toastAnchor = null;
       this.placeToast();
       this.free = { x: 0, y: 0, w: W, h: H };
@@ -160,6 +174,13 @@ export class CanvasUI {
       return this.free;
     }
     this.panels.text.place(null, dpr);
+    if (this.prep) {
+      for (const p of [...MAKE_PANELS, 'result']) this.panels[p].place(null, dpr);
+      this.layoutPrep(S, m);
+      this.placeToast();
+      return this.free;
+    }
+    for (const p of PREP_PANELS) this.panels[p].place(null, dpr);
     if (this.result) {
       for (const p of MAKE_PANELS) this.panels[p].place(null, dpr);
       this.layoutResult(S, m);
@@ -195,13 +216,14 @@ export class CanvasUI {
 
   // UI 가 차지하는 곳인지(도자기 편집으로 넘기지 않을 곳). 결과창·글 화면에서는 화면 전체.
   covers(x, y) {
-    if (this.text || this.result) return true;
+    if (this.text || this.result || this.fade) return true;
     if (this.buttonAt(x, y)) return true;
-    return ['toolbar', 'options', 'title', 'hint', 'hintBtn', 'goal', 'stack', 'submit', 'parts', 'fire'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
+    return ['toolbar', 'options', 'title', 'gauge', 'hintBtn', 'goal', 'stack', 'submit', 'parts', 'prepCard', 'prepGauge'].some((p) => this.panels[p].rect && inside(this.panels[p].rect, x, y));
   }
 
   pointerDown(x, y) {
     if (!this.covers(x, y)) return false;
+    if (this.fade) return true; // 장면이 바뀌는 동안에는 아무것도 누르지 않는다
     const b = this.buttonAt(x, y);
     this.setPressed(b && this.isEnabled(b) ? b : null);
     this.textTap = Boolean(this.text) && !b;
@@ -243,6 +265,7 @@ export class CanvasUI {
 
   frame(now) {
     this.fadeToast(now);
+    this.stepFade(now);
     for (const p of Object.values(this.panels)) p.redraw();
   }
 
@@ -328,4 +351,4 @@ export class CanvasUI {
   }
 }
 
-Object.assign(CanvasUI.prototype, makeScreen, hintPanel, firePanel, resultScreen, textScreen, overlays);
+Object.assign(CanvasUI.prototype, makeScreen, hintPanel, firePanel, resultScreen, textScreen, prepScreen, overlays);

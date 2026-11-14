@@ -5,8 +5,9 @@ import { state } from './state.js';
 import { GAME_TITLE } from './texts.js';
 import { resize } from './layout.js';
 import { startLevel } from './phases.js';
+import { startPrep, endPrep } from './stages/prep.js';
 
-// 화면 흐름(flow.md 3): 시작화면 → 스토리 → 레벨 설명 → 제작 → 결과 → 엔딩, 무조작 시 처음으로.
+// 화면 흐름(flow.md 3): 시작화면 → 스토리 → 레벨 설명 → 재료 준비 → 제작 → 결과 → 엔딩, 무조작 시 처음으로.
 // 시작할 때 레벨 하나를 무작위로 골라 그 레벨만 한다.
 
 const content = { story: STORY, levels: LEVELS, ending: ENDING };
@@ -18,10 +19,26 @@ export function go(event) {
   const prev = flow;
   flow = step(flow, event, content);
   if (flow === prev) return;
-  if (flow.scene === 'make') {
+  const { level } = flow;
+  if (flow.scene === 'prep') {
+    // 레벨 설명 뒤: 화면을 잠깐 덮고 재료 준비의 첫 장면으로 바꾼다.
+    ui.fadeThrough(() => {
+      ui.hideText();
+      startPrep();
+    });
+  } else if (prev.scene === 'prep' && flow.scene === 'make') {
+    ui.fadeThrough(() => {
+      endPrep();
+      startLevel(level);
+      stage.finishTween(); // 덮인 사이에 카메라를 제작 시점으로 바로 옮긴다
+    });
+  } else if (flow.scene === 'make') {
     ui.hideText();
-    startLevel(flow.level);
-  } else showFlowText();
+    startLevel(level);
+  } else {
+    if (prev.scene === 'prep') endPrep(); // 재료 준비 중 무조작으로 처음 화면에 돌아갈 때
+    showFlowText();
+  }
 }
 
 // 완성하면 흐름을 결과 장면으로 옮긴다(화면은 finish 가 그린다).

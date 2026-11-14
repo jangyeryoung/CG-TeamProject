@@ -9,6 +9,7 @@ import { carve, finishPattern, cancelPattern } from './stages/pattern.js';
 import { smoothAt, showSmoothArea, finishSmooth } from './stages/smooth.js';
 import { dragJoin } from './stages/join.js';
 import { landStack } from './stages/stack.js';
+import { prepActive, prepDown, prepMove, prepUp } from './stages/prep.js';
 
 // 포인터 입력: 누른 곳과 지금 도구에 따라 작업(op)을 정하고, 움직임·뗌을 그 단계의 함수로 보낸다.
 // 한 번에 하나의 포인터만 작업(op)을 가진다. 작업 중 다른 손가락은 무시한다.
@@ -54,6 +55,10 @@ canvas.addEventListener('pointerdown', (e) => {
     op = { kind: 'poke' };
   } else if (ui.pointerDown(x, y)) {
     op = { kind: 'ui' };
+  } else if (prepActive()) {
+    // 재료 준비 장면: 토기 도구 대신 그 장면의 조작으로 보낸다(화면을 돌려 볼 수 없다).
+    op = { kind: 'prep' };
+    prepDown(x, y);
   } else {
     stage.finishTween();
     landStack(); // 떨어지는 중에 토기를 만지면 먼저 쌓기를 마친다
@@ -101,6 +106,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (e.pointerId !== op.id) return;
   if (op.kind === 'ui') ui.pointerMove(x, y);
+  else if (op.kind === 'prep') prepMove(x, y);
   else if (op.kind === 'join') dragJoin(op, y);
   else if (op.kind === 'orbit') {
     stage.rotateBy(x - op.lastX, y - op.lastY);
@@ -128,6 +134,7 @@ function endPointer(e, cancelled) {
   op = null;
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   if (o.kind === 'orbit') marks.hide(); // 잡을 수 없는 곳을 눌러 띄운 붉은 표시를 지운다.
+  else if (o.kind === 'prep') prepUp(cancelled);
   else if (o.kind === 'ui') {
     if (cancelled) ui.pointerCancel();
     else ui.pointerUp(e.clientX, e.clientY);
@@ -192,6 +199,7 @@ export function runFrame() {
 function updateHover() {
   const { x, y } = hover;
   hover = null;
+  if (prepActive()) return; // 재료 준비 장면에는 토기 미리보기가 없다
   if (ui.covers(x, y)) {
     marks.hide();
     return;
