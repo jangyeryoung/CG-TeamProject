@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HEIGHT } from '../core/pottery.js';
-import { createLights } from './lighting.js';
+import { createLights, updateLights } from './lighting.js';
 import { createWheel, createShelf } from './props.js';
 
 // 렌더러·카메라·배경. 조명은 lighting.js, 물레·선반은 props.js. 카메라는 도자기 축을 도는 궤도 카메라이며
@@ -228,6 +228,7 @@ export class Stage {
     }
     // 선반은 늘 카메라 쪽을 보게 돌려, 선반은 그대로 있고 토기만 도는 것처럼 보이게 한다.
     this.shelf.rotation.y = this.view.az;
+    updateLights(this.lights, now); // 단계가 바뀌면 조명도 카메라와 함께 부드럽게 넘어간다
     this.applyView();
   }
 
