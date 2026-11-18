@@ -11,6 +11,7 @@ import { startJoin } from './stages/join.js';
 import { mergeForSmooth } from './stages/smooth.js';
 import { startFire } from './stages/fire.js';
 import { finish } from './stages/result.js';
+import { setLightPreset } from '../render/lighting.js';
 
 // 제작 진행: 레벨 시작, 단계(모양 → 다듬기 → 꾸미기 → 굽기 → 결과) 순서와 전환, 부분 바꾸기.
 
@@ -39,7 +40,7 @@ export function startLevel(index) {
     partNames: level.parts?.map((p) => p.name) ?? null,
     ...(level.parts ? {} : { guide: guideRadii(level) }),
   });
-  setPhase(0);
+    setPhase(0, true);
   resize(); // 안내 글 높이까지 반영한 빈 영역으로 3D 화면을 맞춘다.
 }
 
@@ -94,8 +95,8 @@ function phases() {
   return ['shape', 'smooth', ...(decorTools(level).length ? ['decorate'] : []), 'fire'];
 }
 
-// 단계를 바꾸면 그 단계의 도구(+확대·축소)만 보이고, 되돌리기는 이 단계에서 한 작업까지만 된다.
-function setPhase(i) {
+// instant 가 true 면 조명을 넘어가는 효과 없이 바로 바꾼다(레벨 시작·재시작).
+function setPhase(i, instant = false) {
   const list = phases();
   const phase = list[i];
   state.step = i;
@@ -103,6 +104,7 @@ function setPhase(i) {
   if (phase === 'join') startJoin();
   if (phase === 'smooth' && LEVELS[state.level].parts) mergeForSmooth();
   if (phase === 'fire') startFire();
+  setLightPreset(stage.lights, phase, performance.now(), instant);
   markPhaseStart();
   const tools = phaseTools(phase);
   showGoal();
