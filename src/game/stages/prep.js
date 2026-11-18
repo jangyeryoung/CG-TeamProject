@@ -6,6 +6,7 @@ import {
 import { stage, pottery, marks, riverbank, workbench, ui } from '../world.js';
 import { PREP, MESSAGES } from '../texts.js';
 import { resize } from '../layout.js';
+import { setLightPreset } from '../../render/lighting.js';
 
 // 재료 준비: 모양 잡기 전에 차례로 하는 다섯 장면(점토 캐기 → 불순물 골라내기 → 물 넣기 → 반죽하기 → 흙띠 만들기).
 // 장면마다 할 일을 마치면 '다음' 버튼이 나오고, 누르면 다음 장면으로 넘어간다(앞으로만 간다).
@@ -199,6 +200,7 @@ function setStep(i) {
   resize();
   stage.setMode(key === 'dig' ? 'riverbank' : 'workbench');
   stage.finishTween(); // 장면이 바뀌는 것이므로 카메라를 옮겨 가지 않고 바로 둔다
+  setLightPreset(stage.lights, key, performance.now(), true); // 조명도 화면이 어두운 사이에 바로 바꾼다
 }
 
 // 레벨 설명을 마치면: 토기와 물레를 치우고 첫 장면(점토 캐기)부터 시작한다.
@@ -220,6 +222,7 @@ export function endPrep() {
   workbench.show(null);
   pottery.group.visible = true;
   ui.hidePrep();
+  setLightPreset(stage.lights, 'base', performance.now(), true); // 재료 준비 조명을 끄고 기본 조명으로
 }
 
 // '다음' 버튼: 다음 장면으로 넘어간다. 마지막 장면이었으면 true 를 돌려준다(부른 쪽이 제작으로 넘긴다).
