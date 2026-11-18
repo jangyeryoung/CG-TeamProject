@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { FIRE_GOAL_S } from '../core/fire.js';
+import { clayShared } from './clay-material.js';
 
 const FIRE_Y = -0.42; // 땔감 바닥 높이(토기 바닥은 y = 0)
 const GROUND_Y = FIRE_Y - 0.12; // 공터 땅 높이
-const CLAY = new THREE.Color(0xb8714a);
-const BAKED = new THREE.Color(0x94502f); // 다 구운 토기 빛깔
 const GLOW = new THREE.Color(0xff6a1a);
+
 
 function flameMaterial(color) {
   return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -184,14 +184,14 @@ export class Campfire {
       m.visible = h > 0.05;
     }
     this.light.intensity = fire.heat * 10;
-    potMaterial.color.lerpColors(CLAY, BAKED, fire.baked / FIRE_GOAL_S);
+    clayShared.uBake.value = fire.baked / FIRE_GOAL_S; // 세 토기 재질이 함께 쓰는 구운 정도
     potMaterial.emissive.copy(GLOW).multiplyScalar(fire.heat * 0.12);
   }
 
   // 레벨을 새로 시작할 때: 모닥불을 숨기고 토기 빛깔을 처음대로 돌린다.
   reset(potMaterial) {
     this.group.visible = false;
-    potMaterial.color.copy(CLAY);
+        clayShared.uBake.value = 0; // 다시 젖은 흙으로
     potMaterial.emissive.setRGB(0, 0, 0);
   }
 }
