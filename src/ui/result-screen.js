@@ -11,7 +11,7 @@ const TALK_W = 330; // 결과창 왼쪽의 무진(캐릭터 + 말풍선) 자리 
 export const resultScreen = {
   // 결과창: 가로 화면은 오른쪽 세로 패널, 세로 화면은 아래쪽 패널.
   // 패널에는 머리, 제목, 조건 체크리스트(넘치면 잘림), 아래에 재시작·다음 레벨 버튼. 반환값 없이 this.free 를 정한다.
-  // 성공하면 왼쪽에 무진이 서서 말풍선으로 칭찬한다(레벨 데이터 praise). 그만큼 토기 자리는 오른쪽으로 좁아진다.
+  // 왼쪽에 무진이 서서 말풍선으로 말한다: 성공하면 칭찬, 실패하면 고칠 곳(game/stages/result.js 의 talk). 그만큼 토기 자리는 오른쪽으로 좁아진다.
   layoutResult(S, m) {
     const { W, H, dpr } = this;
     const portrait = W / H < 1.15;
@@ -40,20 +40,20 @@ export const resultScreen = {
     this.resultLayout = { pad, textW, title, titleY, listY, listBottom: by - S(10) };
     this.panels.result.place(r, dpr);
 
-    // 무진의 칭찬: 가로 화면이고 토기 자리가 충분히 넓을 때만(좁으면 토기가 가려지므로 생략)
-    const { praise } = this.result;
+    // 무진의 말: 가로 화면이고 토기 자리가 충분히 넓을 때만(좁으면 토기가 가려지므로 생략)
+    const { talk } = this.result;
     this.resultTalk = null;
-    if (this.result.pass && praise && !portrait && area.w > S(720)) {
+    if (talk && !portrait && area.w > S(720)) {
       // 자리는 화면 왼쪽·아래 끝까지 잡는다: 캐릭터 그림(상반신)의 잘린 아랫단을 화면 아래 끝에 붙여 보이지 않게.
       const col = { x: 0, y: area.y, w: area.x + S(TALK_W), h: H - area.y };
       area = { x: col.x + col.w + m, y: area.y, w: area.w - S(TALK_W) - m, h: area.h };
       const ch = Math.min(S(360), Math.round(col.h * 0.48));
       const charBox = { x: area.x - m - S(TALK_W), y: H - ch, w: S(TALK_W), h: ch };
-      const bubble = measureBubble(praise, S(TALK_W), S, { size: S(30), lh: S(44), nameSize: S(22) });
+      const bubble = measureBubble(talk, S(TALK_W), S, { size: S(30), lh: S(44), nameSize: S(22) });
       bubble.x = charBox.x;
       bubble.y = Math.max(col.y, charBox.y - S(30) - bubble.h);
       const tip = { x: charBox.x + charBox.w * 0.5, y: charBox.y + S(6) };
-      this.resultTalk = { speech: praise, col, charBox, bubble, tip };
+      this.resultTalk = { speech: talk, col, charBox, bubble, tip };
       this.panels.resultTalk.place(col, dpr);
       this.panels.resultTalk.dirty = true;
     }
@@ -97,7 +97,7 @@ export const resultScreen = {
     this.drawButtons(ctx, r, 'result');
   },
 
-  // 결과창 왼쪽: 무진과 칭찬 말풍선(꼬리는 아래로, 무진 머리 쪽)
+  // 결과창 왼쪽: 무진과 말풍선(꼬리는 아래로, 무진 머리 쪽)
   drawResultTalk(ctx, r) {
     const t = this.resultTalk;
     if (!t) return;

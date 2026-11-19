@@ -55,6 +55,15 @@ export const STORY = [
   { who: 'mujin', face: 'explain', text: '오늘은 나랑 같이 토기를 빚어 보자꾸나!' },
 ];
 
+// 결과창에서 실패했을 때 무진의 말: 첫 문장 + 고칠 곳(판정 코드 judge.js 가 만든 안내, 최대 2개) + 끝 문장.
+// 고칠 곳 안내는 '…해 주세요' 말투라 무진의 말투('…해 주렴')로 바꿔 넣는다(game/stages/result.js).
+export const RETRY = {
+  who: 'mujin',
+  face: 'think',
+  first: '음, 조금 아쉽구나!',
+  last: "'처음부터 다시'를 눌러 한 번 더 해 보자꾸나!",
+};
+
 // 엔딩(결과창의 마치기 뒤)
 export const ENDING = [
   { who: 'mujin', face: 'cheer', text: '정말 잘 해냈구나! 이제 너도 고리울 마을의 어엿한 도공이야.' },
