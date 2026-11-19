@@ -11,6 +11,7 @@ import { resultScreen } from './result-screen.js';
 import { textScreen } from './text-screen.js';
 import { prepScreen } from './prep-screen.js';
 import { overlays } from './overlay.js';
+import { onCharacterLoad } from './speech.js';
 
 // 화면 UI 도 3D 와 같은 WebGL 캔버스 하나에 그린다.
 // 패널마다 2D 캔버스에 그린 그림을 텍스처로 올리고, 픽셀 단위 직교 카메라로 3D 장면 위에 덮는다.
@@ -107,6 +108,7 @@ export class CanvasUI {
       title: P(1, (c, r) => this.drawMakeCard(c, r)),
       nav: P(1, (c, r) => this.drawButtons(c, r, 'nav')),
       result: P(1, (c, r) => this.drawResult(c, r)),
+      resultTalk: P(2, (c, r) => this.drawResultTalk(c, r)), // 결과창 왼쪽의 무진과 말풍선(result-screen.js)
       toast: P(3, (c, r) => this.drawToast(c, r)),
       text: P(4, (c, r) => this.drawText(c, r)),
       countdown: P(5, (c, r) => this.drawCountdown(c, r)),
@@ -115,6 +117,11 @@ export class CanvasUI {
       prepDev: P(1, (c, r) => this.drawButtons(c, r, 'prepDev')),
       fade: P(6, (c, r) => this.drawFade(c, r)),
     };
+    // 캐릭터 그림(speech.js)이 늦게 불러와지면 말풍선 화면을 다시 그린다.
+    onCharacterLoad(() => {
+      this.panels.text.dirty = true;
+      this.panels.resultTalk.dirty = true;
+    });
   }
 
   // ── 상태 반영 ─────────────────────────────────────────────────
@@ -138,7 +145,7 @@ export class CanvasUI {
   }
 
   // 글 화면(시작화면·스토리·레벨 설명·엔딩)은 화면 전체를 덮고 다른 패널은 모두 숨긴다.
-  // 말풍선·캐릭터 없이 글만 보여 준다(flow.md 3). 부른 쪽에서 layout 을 다시 맞춘다.
+  // 대사에 말하는 사람이 있으면 캐릭터와 말풍선으로 보여 준다(text-screen.js). 부른 쪽에서 layout 을 다시 맞춘다.
   showText(text) {
     this.text = text;
     this.pressed = null;
@@ -163,6 +170,7 @@ export class CanvasUI {
     this.buttons = [];
     this.placeCountdown();
     this.placeFade();
+    this.panels.resultTalk.place(null, dpr); // 결과창에서만 layoutResult 가 다시 놓는다
 
     if (this.text) {
       for (const p of [...MAKE_PANELS, ...PREP_PANELS, 'result']) this.panels[p].place(null, dpr);

@@ -10,14 +10,21 @@ import { startPrep, endPrep } from './stages/prep.js';
 // 화면 흐름(flow.md 3): 시작화면 → 스토리 → 레벨 설명 → 재료 준비 → 제작 → 결과 → 엔딩, 무조작 시 처음으로.
 // 시작할 때 레벨 하나를 무작위로 골라 그 레벨만 한다.
 
-const content = { story: STORY, levels: LEVELS, ending: ENDING };
 let flow = { scene: 'title', level: 0, line: 0 };
+
+// 스토리·엔딩 대사의 'buddy'(길잡이 아이)를 그 레벨의 아이로 바꾼다(goals.js 레벨 데이터 buddy).
+// 그래서 공렬토기에는 다래만, 제기형 토기에는 아리만 나온다.
+function contentFor(level) {
+  const buddy = LEVELS[level]?.buddy ?? 'ari';
+  const cast = (lines) => lines.map((l) => (l?.who === 'buddy' ? { ...l, who: buddy } : l));
+  return { story: cast(STORY), levels: LEVELS, ending: cast(ENDING) };
+}
 
 // 제작은 레벨 설명을 마치거나 재시작할 때만 새로 시작한다. 결과창은 phases.js 의 finish 가 띄운다.
 export function go(event) {
   if (event.type === 'start') event = { ...event, level: Math.floor(Math.random() * LEVELS.length) };
   const prev = flow;
-  flow = step(flow, event, content);
+  flow = step(flow, event, contentFor(event.level ?? flow.level));
   if (flow === prev) return;
   const { level } = flow;
   if (flow.scene === 'prep') {
@@ -43,10 +50,11 @@ export function go(event) {
 
 // 완성하면 흐름을 결과 장면으로 옮긴다(화면은 finish 가 그린다).
 export function submitResult(pass) {
-  flow = step(flow, { type: 'submit', pass }, content);
+  flow = step(flow, { type: 'submit', pass }, contentFor(flow.level));
 }
 
 // 글 화면(시작화면·스토리·레벨 설명·엔딩). 뒤의 3D 장면에서는 토기가 천천히 돈다.
+// 레벨 설명에는 만들 토기 그림을 함께 보이도록 레벨 데이터를 넘긴다(pot).
 export function showFlowText() {
   const { scene, level, line } = flow;
   if (scene === 'title') {
@@ -54,8 +62,9 @@ export function showFlowText() {
     // 개발 서버에서만 왼쪽 위에 레벨 바로가기 버튼(토기 이름)을 둔다(배포 빌드에는 없음).
     ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: import.meta.env.DEV ? LEVELS.map((l) => l.name) : null });
   } else {
-    const title = scene === 'intro' ? LEVELS[level].name : GAME_TITLE;
-    ui.showText({ title, line: linesOf(flow, content)[line], skip: true });
+    const intro = scene === 'intro';
+    const title = intro ? LEVELS[level].name : GAME_TITLE;
+    ui.showText({ title, line: linesOf(flow, contentFor(level))[line], skip: true, pot: intro ? LEVELS[level] : null });
   }
   ui.hideResult();
   resize();
