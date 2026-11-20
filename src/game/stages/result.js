@@ -15,25 +15,39 @@ export function finish() {
   pottery.mesh.material.emissive.setRGB(0, 0, 0);
   stage.showShelf(true);
   setLightPreset(stage.lights, 'result', performance.now()); // 전시용 조명으로
-  // talk: 결과창 왼쪽에서 무진이 하는 말. 성공하면 칭찬(goals.js 레벨 데이터 praise), 실패하면 고칠 곳.
-  const talk = pass ? LEVELS[state.level].praise : retryTalk(results);
-  ui.showResult({ pass, checks: state.checks, results, talk });
+  ui.showResult({ pass, checks: state.checks, results, talk: resultTalk(pass, state.checks, results) });
   resize();
   stage.setAutoRotate(true);
 }
 
-// 판정 안내('…해 주세요.')를 무진의 말투('…해 주렴.')로
-function asMujin(hint) {
-  return hint
+// 판정 안내·조건 문장('…해 주세요.', '…있어요')을 무진의 말투('…해 주렴.', '…있구나')로
+function asMujin(text) {
+  return text
     .replace(/\s*\(점선 모양 참고\)/, '')
     .replace(/주세요/g, '주렴')
+    .replace(/져요/g, '졌구나')
     .replace(/있어요/g, '있구나')
+    .replace(/없어요/g, '없구나')
     .replace(/많아요/g, '많구나')
-    .replace(/없어요/g, '없단다');
+    .replace(/([가-힣])아요/g, '$1구나')
+    .replace(/([가-힣])어요/g, '$1구나');
 }
 
-// 실패한 조건의 고칠 방향(judge.js 의 hint)을 앞에서부터 두 개까지 모아 무진의 말 하나로 만든다.
-function retryTalk(results) {
-  const hints = results.filter((r) => r.ok === false && r.hint).map((r) => asMujin(r.hint)).slice(0, 2);
-  return { who: RETRY.who, face: RETRY.face, text: [RETRY.first, ...hints, RETRY.last].join(' ') };
+// 결과창에서 무진이 하는 말(result-screen.js 가 말풍선으로 그린다, docs/scenario.md 7장 '잘한 점 → 살펴볼 점'):
+// text 첫 말(성공: 레벨 칭찬, 실패: '음, 조금 아쉽구나!'),
+// items 조건마다 한 줄 — 맞힌 조건(✓)은 조건 문장을 무진 말투로, 틀린 조건(✗)은 고칠 방향(judge.js hint), 맞힌 것 먼저,
+// after 끝 말(실패: 다시 해 보자는 말).
+function resultTalk(pass, checks, results) {
+  const good = [];
+  const fix = [];
+  checks.forEach((c, i) => {
+    const r = results[i];
+    if (r?.ok === false) fix.push({ ok: false, text: asMujin(r.hint ?? c.label) });
+    else good.push({ ok: true, text: asMujin(c.label) });
+  });
+  if (pass) {
+    const praise = LEVELS[state.level].praise;
+    return { ...praise, items: good };
+  }
+  return { who: RETRY.who, face: RETRY.face, text: RETRY.first, items: [...good, ...fix], after: RETRY.last };
 }

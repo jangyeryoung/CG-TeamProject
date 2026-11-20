@@ -12,6 +12,7 @@ import { textScreen } from './text-screen.js';
 import { prepScreen } from './prep-screen.js';
 import { overlays } from './overlay.js';
 import { onCharacterLoad } from './speech.js';
+import { MAKE_TALK_MS } from '../core/goals.js';
 
 // 화면 UI 도 3D 와 같은 WebGL 캔버스 하나에 그린다.
 // 패널마다 2D 캔버스에 그린 그림을 텍스처로 올리고, 픽셀 단위 직교 카메라로 3D 장면 위에 덮는다.
@@ -126,6 +127,16 @@ export class CanvasUI {
 
   // ── 상태 반영 ─────────────────────────────────────────────────
   update(patch) {
+    // 제작 단계가 바뀌면 안내 카드에서 캐릭터의 말(goals.js MAKE_TALK)을 처음부터 시작한다(재료 준비는 prep-screen.js showPrep).
+    // 같은 단계 안에서 손님이 직접 도구를 바꾸면 말을 끝내고 그 도구의 조작 안내를 바로 보여 준다.
+    const now = performance.now();
+    if ('phase' in patch) {
+      this.talkStart = now;
+      this.talkIndex = 0;
+    } else if ('tool' in patch && patch.tool !== this.state.tool && now - (this.talkStart ?? 0) > 300) {
+      this.talkStart = null;
+      this.talkIndex = Infinity;
+    }
     Object.assign(this.state, patch);
     for (const key of Object.keys(patch)) for (const p of DEPENDS[key] ?? []) this.panels[p].dirty = true;
     // 도구(옵션 패널), 목표·조건(힌트 드롭다운 높이), 힌트 펼침은 배치를 바꾼다.
@@ -272,6 +283,15 @@ export class CanvasUI {
   }
 
   frame(now) {
+    if (this.talkStart != null) {
+      const i = Math.floor((now - this.talkStart) / MAKE_TALK_MS);
+      if (i !== this.talkIndex) {
+        this.talkIndex = i;
+        this.panels.title.dirty = true;
+        this.panels.prepCard.dirty = true;
+      }
+      if (i >= (this.cardTalk?.length ?? 0)) this.talkStart = null; // 다 말했으면 조작 안내로 둔다
+    }
     this.fadeToast(now);
     this.stepFade(now);
     for (const p of Object.values(this.panels)) p.redraw();

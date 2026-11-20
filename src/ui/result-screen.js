@@ -1,108 +1,143 @@
 import { setFont, wrapText, drawLines } from './text.js';
-import { drawSlab } from './workshop-art.js';
-import { COLOR, measureCtx, drawCheck } from './base.js';
-import { measureBubble, drawBubble, drawCharacter, characterImage } from './speech.js';
+import { COLOR, measureCtx } from './base.js';
+import { SPEAKERS, drawBubble, drawCharacter, characterImage } from './speech.js';
 
 // 결과창(완성하기 뒤). CanvasUI 에 섞어 넣는 메서드 묶음이라 this 는 CanvasUI 다(canvas-ui.js 참고).
+// 글 패널 없이 무진이 말한다(docs/scenario.md 7-1). 완성한 토기가 주인공이라 화면 높이를 다 쓰게 크게 두고,
+// 무진과 말풍선은 왼쪽에 세로로 쌓는다(위 말풍선, 아래 무진). 오른쪽 아래 '처음부터 다시'·'마치기' 버튼.
+// 말풍선: 첫 말 → 조건마다 한 줄(✓ 잘한 점 먼저, ✗ 고칠 점 다음) → 끝 말. 내용은 game/stages/result.js 의 talk.
 
-const HEADER_H = 36; // 결과 패널 머리('레벨 n / 3 · 이름') 높이
-const TALK_W = 330; // 결과창 왼쪽의 무진(캐릭터 + 말풍선) 자리 너비
+const BTN_W = 210;
+const BTN_H = 76;
+const COL_W = 380; // 왼쪽 무진·말풍선 기둥 너비
+const COL_INSET = 96; // 기둥을 화면 왼쪽 끝에서 띄우는 거리(너무 왼쪽에 붙어 보이지 않게)
+const FONT = 25;
+const LH = 35;
+const ICON = 28; // 조건 줄 앞의 ✓/✗ 원 지름
 
 export const resultScreen = {
-  // 결과창: 가로 화면은 오른쪽 세로 패널, 세로 화면은 아래쪽 패널.
-  // 패널에는 머리, 제목, 조건 체크리스트(넘치면 잘림), 아래에 재시작·다음 레벨 버튼. 반환값 없이 this.free 를 정한다.
-  // 왼쪽에 무진이 서서 말풍선으로 말한다: 성공하면 칭찬, 실패하면 고칠 곳(game/stages/result.js 의 talk). 그만큼 토기 자리는 오른쪽으로 좁아진다.
+  // 반환값 없이 this.free(토기를 보여 줄 빈 영역)를 정한다.
   layoutResult(S, m) {
     const { W, H, dpr } = this;
-    const portrait = W / H < 1.15;
-    const left = m; // 결과창에서는 툴바가 없으므로 옵션 패널 자리를 비우지 않는다.
-    let r;
-    let area;
-    if (portrait) {
-      const ph = Math.round(H * 0.38);
-      r = { x: left, y: H - m - ph, w: W - left - m, h: ph };
-      area = { x: left, y: m, w: W - left - m, h: r.y - 2 * m };
-    } else {
-      r = { x: W - m - S(340), y: m, w: S(340), h: H - 2 * m };
-      area = { x: left, y: m, w: r.x - left - m, h: H - 2 * m };
-    }
-    const pad = S(18);
-    const bh = S(72);
-    const by = r.y + r.h - pad - S(18) - bh;
-    const bw = Math.round((r.w - 2 * pad - S(12)) / 2);
-    this.addButton('result:restart', 'result', { x: r.x + pad, y: by, w: bw, h: bh }, { label: '처음부터 다시', primary: !this.result.pass });
-    this.addButton('result:next', 'result', { x: r.x + r.w - pad - bw, y: by, w: bw, h: bh }, { label: '마치기', primary: true });
-    const textW = r.w - 2 * pad;
-    const titleY = r.y + pad + S(HEADER_H) + S(12);
-    setFont(measureCtx, S(28), 'display');
-    const title = wrapText(measureCtx, this.result.pass ? '성공! 멋진 토기예요' : '아쉬워요! 다시 만들어 볼까요?', textW);
-    const listY = titleY + title.length * S(34) + S(12);
-    this.resultLayout = { pad, textW, title, titleY, listY, listBottom: by - S(10) };
+    const bw = S(BTN_W);
+    const bh = S(BTN_H);
+    const gap = S(12);
+
+    // 오른쪽 아래 버튼 두 개(result 패널은 버튼 줄만 덮는다)
+    const r = { x: W - m - 2 * bw - gap, y: H - m - bh, w: 2 * bw + gap, h: bh };
+    this.addButton('result:restart', 'result', { x: r.x, y: r.y, w: bw, h: bh }, { label: '처음부터 다시', primary: !this.result.pass });
+    this.addButton('result:next', 'result', { x: r.x + bw + gap, y: r.y, w: bw, h: bh }, { label: '마치기', primary: true });
     this.panels.result.place(r, dpr);
 
-    // 무진의 말: 가로 화면이고 토기 자리가 충분히 넓을 때만(좁으면 토기가 가려지므로 생략)
-    const { talk } = this.result;
     this.resultTalk = null;
-    if (talk && !portrait && area.w > S(720)) {
-      // 자리는 화면 왼쪽·아래 끝까지 잡는다: 캐릭터 그림(상반신)의 잘린 아랫단을 화면 아래 끝에 붙여 보이지 않게.
-      const col = { x: 0, y: area.y, w: area.x + S(TALK_W), h: H - area.y };
-      area = { x: col.x + col.w + m, y: area.y, w: area.w - S(TALK_W) - m, h: area.h };
-      const ch = Math.min(S(360), Math.round(col.h * 0.48));
-      const charBox = { x: area.x - m - S(TALK_W), y: H - ch, w: S(TALK_W), h: ch };
-      const bubble = measureBubble(talk, S(TALK_W), S, { size: S(30), lh: S(44), nameSize: S(22) });
-      bubble.x = charBox.x;
-      bubble.y = Math.max(col.y, charBox.y - S(30) - bubble.h);
-      const tip = { x: charBox.x + charBox.w * 0.5, y: charBox.y + S(6) };
+    let area = { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
+    const { talk } = this.result;
+    if (talk) {
+      // 왼쪽 기둥: 아래에 무진(상반신 그림의 잘린 아랫단은 화면 아래 끝에 붙인다), 그 위에 말풍선(꼬리는 아래로)
+      const cw = Math.min(S(COL_W), Math.round(W * 0.34));
+      const ch = Math.min(S(300), Math.round(H * 0.38));
+      const x0 = S(COL_INSET);
+      const charBox = { x: x0, y: H - ch, w: cw, h: ch };
+      const bubble = this.measureResultBubble(talk, cw, S);
+      bubble.x = x0;
+      bubble.y = Math.max(m, charBox.y - S(28) - bubble.h);
+      const tip = { x: charBox.x + cw * 0.5, y: charBox.y + S(4) };
+      const col = { x: 0, y: 0, w: x0 + cw, h: H };
       this.resultTalk = { speech: talk, col, charBox, bubble, tip };
       this.panels.resultTalk.place(col, dpr);
       this.panels.resultTalk.dirty = true;
+      // 토기: 기둥 오른쪽, 화면 높이 전체
+      area = { x: col.w + m, y: m, w: W - col.w - 2 * m, h: H - 2 * m };
     }
-
     this.toastAnchor = { cx: area.x + area.w / 2, bottom: area.y + area.h, maxW: area.w };
     this.free = area;
   },
 
-  // 결과 패널 머리: 토기 이름 (x, y 는 패널 기준)
-  drawHeader(ctx, x, y) {
-    const s = this.s;
-    const { goal } = this.state;
-    ctx.fillStyle = COLOR.sub;
-    ctx.textAlign = 'left';
-    setFont(ctx, 17 * s, 'display');
-    ctx.fillText(goal?.name ?? '', x, y + (HEADER_H * s) / 2 - 9 * s);
+  // 말풍선 크기: 이름, 첫 말, 조건 줄(✓/✗ 자리만큼 들여 씀), 끝 말
+  measureResultBubble(talk, w, S) {
+    const pad = S(20);
+    const textW = w - 2 * pad;
+    setFont(measureCtx, S(FONT), 700);
+    const wrap = (t, width) => (t ? wrapText(measureCtx, t, width) : []);
+    const first = wrap(talk.text, textW);
+    const items = (talk.items ?? []).map((it) => ({ ok: it.ok, lines: wrap(it.text, textW - S(ICON) - S(12)) }));
+    const last = wrap(talk.after, textW);
+    const nameH = S(34);
+    const gapH = S(8);
+    const rows = first.length + items.reduce((n, it) => n + it.lines.length, 0) + last.length;
+    const blocks = [first.length, items.length, last.length].filter(Boolean).length;
+    const h = 2 * pad + nameH + rows * S(LH) + Math.max(0, blocks - 1) * gapH;
+    return { pad, w, h, nameH, gapH, first, items, last };
   },
 
+  // 결과 패널: 버튼 줄만
   drawResult(ctx, r) {
-    const s = this.s;
-    const L = this.resultLayout;
-    const { pass, checks, results } = this.result;
-    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
-    this.drawHeader(ctx, L.pad, L.pad);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = pass ? COLOR.ok : COLOR.accent;
-    setFont(ctx, 28 * s, 'display');
-    drawLines(ctx, L.title, L.pad, L.titleY - r.y, 34 * s);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, L.listY - r.y, r.w, L.listBottom - L.listY);
-    ctx.clip();
-    let y = L.listY - r.y;
-    checks.forEach((c, i) => {
-      y = drawCheck(ctx, s, c, results[i], L.pad, y, L.textW, true);
-    });
-    ctx.restore();
-
     this.drawButtons(ctx, r, 'result');
   },
 
-  // 결과창 왼쪽: 무진과 말풍선(꼬리는 아래로, 무진 머리 쪽)
+  // 왼쪽 기둥: 무진과 말풍선(꼬리는 아래로, 무진 머리 쪽)
   drawResultTalk(ctx, r) {
     const t = this.resultTalk;
     if (!t) return;
+    const s = this.s;
     const off = (p) => ({ ...p, x: p.x - r.x, y: p.y - r.y });
     drawCharacter(ctx, characterImage(t.speech.who, t.speech.face), off(t.charBox));
-    drawBubble(ctx, this.s, t.speech, off(t.bubble), off(t.tip), 'bottom');
+    const b = off(t.bubble);
+    // 풍선과 꼬리만 그린다(글은 아래에서 직접): 빈 글로 drawBubble 을 부른다.
+    drawBubble(ctx, s, { text: '' }, { ...b, lines: [], nameH: 0, font: { size: 1, lh: 0, nameSize: 1 } }, off(t.tip), 'bottom');
+
+    const x = b.x + b.pad;
+    let y = b.y + b.pad;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COLOR.accent;
+    setFont(ctx, 22 * s, 'display');
+    ctx.fillText(SPEAKERS[t.speech.who] ?? '', x, y + b.nameH / 2 - 2 * s);
+    y += b.nameH;
+    const lh = LH * s;
+    setFont(ctx, FONT * s, 700);
+    ctx.fillStyle = COLOR.ink;
+    if (b.first.length) {
+      b.first.forEach((line, i) => ctx.fillText(line, x, y + (i + 0.5) * lh));
+      y += b.first.length * lh + b.gapH;
+    }
+    for (const it of b.items) {
+      this.drawResultIcon(ctx, x + (ICON * s) / 2, y + lh / 2, it.ok);
+      ctx.fillStyle = it.ok ? COLOR.ok : COLOR.ink;
+      setFont(ctx, FONT * s, 700);
+      it.lines.forEach((line, i) => ctx.fillText(line, x + (ICON + 12) * s, y + (i + 0.5) * lh));
+      y += it.lines.length * lh;
+    }
+    if (b.items.length) y += b.gapH;
+    ctx.fillStyle = COLOR.ink;
+    b.last.forEach((line, i) => ctx.fillText(line, x, y + (i + 0.5) * lh));
+  },
+
+  // 조건 줄 앞의 표시: 통과는 초록 원에 ✓, 아니면 붉은 원에 ✗(색만이 아니라 모양으로도 구분)
+  drawResultIcon(ctx, cx, cy, ok) {
+    const s = this.s;
+    const rad = (ICON / 2) * s;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fillStyle = ok ? COLOR.ok : COLOR.accent;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3.2 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (ok) {
+      ctx.moveTo(cx - rad * 0.45, cy);
+      ctx.lineTo(cx - rad * 0.1, cy + rad * 0.36);
+      ctx.lineTo(cx + rad * 0.48, cy - rad * 0.34);
+    } else {
+      const k = rad * 0.38;
+      ctx.moveTo(cx - k, cy - k);
+      ctx.lineTo(cx + k, cy + k);
+      ctx.moveTo(cx + k, cy - k);
+      ctx.lineTo(cx - k, cy + k);
+    }
+    ctx.stroke();
+    ctx.restore();
   },
 };

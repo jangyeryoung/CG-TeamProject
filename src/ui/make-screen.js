@@ -4,6 +4,8 @@ import { HOLE_SIZES, BASE_RINGS } from '../core/pottery.js';
 import { drawSlab } from './workshop-art.js';
 import { PATTERN_KINDS } from '../core/patterns.js';
 import { COLOR, LEDGE, measureCtx } from './base.js';
+import { MAKE_TALK } from '../core/goals.js';
+import { TALK_CARD } from './prep-screen.js';
 
 // 제작 화면. 재료 준비 화면(prep-screen.js)과 같은 짜임이다: 위 가운데 안내 카드(몇 번째 단계인지 + 할 일 한 문장),
 // 아래 가운데 그 단계의 진행 표시(양옆에 돌려 보기 버튼), 오른쪽 아래 다음 단계.
@@ -37,9 +39,17 @@ export const makeScreen = {
     const tw = S(104);
     const optW = S(150);
     const cw = Math.min(S(700), W - 2 * (m + tw + 2 * tp + S(8) + optW + m));
-    setFont(measureCtx, S(21), 500);
-    this.cardLines = wrapText(measureCtx, hint.text, cw - 2 * pad);
-    const card = { x: Math.round((W - cw) / 2), y: m, w: cw, h: pad + S(40) + S(8) + S(40) + this.cardLines.length * S(29) + pad + S(LEDGE) };
+    // 카드는 캐릭터 말풍선이다: 왼쪽에 말하는 캐릭터 얼굴, 오른쪽에 이름(또는 도구 이름)과 말.
+    // 단계 처음에는 캐릭터의 말(MAKE_TALK)이 차례로 나오고, 다 말하면 조작 방법(hint)이 남는다.
+    // 바뀌어도 도자기가 흔들리지 않게 카드 높이는 둘 중 긴 쪽에 맞춘다.
+    const textW = cw - 2 * pad - S(TALK_CARD.faceW) - S(14);
+    setFont(measureCtx, S(TALK_CARD.font), TALK_CARD.weight);
+    const wrap = (text) => wrapText(measureCtx, text, textW);
+    this.cardTalk = this.castTalk(MAKE_TALK[phase]).map((line) => ({ ...line, lines: wrap(line.text) }));
+    this.cardLines = wrap(hint.text);
+    const maxLines = Math.max(this.cardLines.length, ...this.cardTalk.map((t) => t.lines.length));
+    const textH = S(TALK_CARD.nameH) + maxLines * S(TALK_CARD.lh);
+    const card = { x: Math.round((W - cw) / 2), y: m, w: cw, h: pad + Math.max(S(TALK_CARD.faceW), textH) + pad + S(LEDGE) };
     let top = card.y + card.h;
 
     // 부분 고르기(제기형 토기): 카드 아래 가운데에 받침 기둥/접시 버튼. 버튼은 모양 단계에만 보이지만,
@@ -218,10 +228,19 @@ export const makeScreen = {
     for (const i of [-1, 0, 1]) ctx.fillRect(x + i * 5 * s - s, ty - 5 * s, 2 * s, 8 * s);
   },
 
-  // 안내 카드: 제작 단계 중 어디인지, 지금 도구의 제목과 할 일 한 문장
+  // 안내 카드(말풍선 카드, prep-screen.js drawTalkCard): 단계 처음에는 캐릭터의 말, 다 말하면 지금 도구의 조작 안내
   drawMakeCard(ctx, r) {
     const { stepIndex, stepCount, hint } = this.state;
-    this.drawCard(ctx, r, { count: stepCount, step: stepIndex, done: false, title: hint.title, lines: this.cardLines });
+    const talk = this.cardTalk?.[this.talkIndex ?? Infinity];
+    this.drawTalkCard(ctx, r, {
+      talk,
+      last: this.cardTalk?.[this.cardTalk.length - 1],
+      title: hint.title,
+      lines: talk ? talk.lines : this.cardLines,
+      count: stepCount,
+      step: stepIndex,
+      done: false,
+    });
   },
 
   // 진행 표시: 모양 단계는 끝까지 쌓아야 넘어가므로 쌓은 높이를, 굽기 단계는 불 세기와 구운 정도를 보여 준다.

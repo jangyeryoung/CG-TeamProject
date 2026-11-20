@@ -55,6 +55,30 @@ export const STORY = [
   { who: 'mujin', face: 'explain', text: '오늘은 나랑 같이 토기를 빚어 보자꾸나!' },
 ];
 
+// 제작 단계 말풍선(docs/scenario.md 5장). 단계가 시작되면 위 가운데 안내 카드 자리에서 캐릭터가 차례로 말하고
+// (한 말풍선에 MAKE_TALK_MS 씩), 다 말하면 같은 자리에 그 도구의 조작 방법(game/texts.js HINTS)이 남는다.
+// 'buddy' 는 그 레벨의 길잡이 아이(공렬토기 다래, 제기형 토기 아리)로 바뀐다.
+export const MAKE_TALK_MS = 4000;
+// 재료 준비 장면 말풍선(docs/scenario.md 5장 '흙 반죽 시작'·'반죽 중'). 이름은 core/prep.js 의 PREP_STEPS 와 같다.
+// 대사가 없는 장면(점토 캐기·물 넣기·흙띠)은 처음부터 할 일 안내(game/texts.js PREP)만 보인다.
+export const PREP_TALK = {
+  sift: [{ who: 'mujin', face: 'explain', text: '먼저 흙 속의 큰 돌이나 불순물을 골라내고, 잘 섞어 반죽해 보렴.' }],
+  knead: [{ who: 'buddy', face: 'laugh', text: '만져 보니 흙이 점점 한 덩어리로 뭉쳐 가네!' }],
+};
+export const MAKE_TALK = {
+  shape: [
+    { who: 'mujin', face: 'explain', text: '흙을 길게 늘여 만든 띠를 하나씩 이어 쌓아 보자꾸나.' },
+    { who: 'mujin', face: 'smile', text: '띠와 띠 사이가 벌어지지 않게 이어 붙이는 게 중요하단다.' },
+  ],
+  join: [{ who: 'mujin', face: 'explain', text: '받침이 한쪽으로 기울지 않는지 확인해 보렴.' }],
+  smooth: [{ who: 'buddy', face: 'think', text: '겉면을 만져 보니 울퉁불퉁한 부분이 보여! 어디부터 다듬을까?' }],
+  decorate: [{ who: 'mujin', face: 'explain', text: '작은 자국은 입구 바로 아래에 내 보렴. 간격도 살펴보자.' }],
+  fire: [
+    { who: 'mujin', face: 'explain', text: '잘 마른 그릇에 열을 가하면 단단한 토기로 변해 가지.' },
+    { who: 'buddy', face: 'laugh', text: '우와! 우리가 만든 그릇이 어떤 모습일지 궁금해!' },
+  ],
+};
+
 // 결과창에서 실패했을 때 무진의 말: 첫 문장 + 고칠 곳(판정 코드 judge.js 가 만든 안내, 최대 2개) + 끝 문장.
 // 고칠 곳 안내는 '…해 주세요' 말투라 무진의 말투('…해 주렴')로 바꿔 넣는다(game/stages/result.js).
 export const RETRY = {

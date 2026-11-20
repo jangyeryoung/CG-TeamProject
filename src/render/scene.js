@@ -33,7 +33,7 @@ const EL_MIN = -0.1;
 const EL_MAX = 1.1;
 const TWEEN_MS = 450;
 const AUTO_ROTATE_SPEED = 0.4; // 결과창 자동 회전(rad/초)
-const SHELF_ZOOM = 1.35; // 결과창 선반 장면에서 물러나는 비율(선반이 보일 만큼만)
+const SHELF_ZOOM = 1.05; // 결과창 선반 장면에서 물러나는 비율(작을수록 토기가 크게)
 
 function gradientTexture() {
   const c = document.createElement('canvas');

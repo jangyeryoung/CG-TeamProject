@@ -2,6 +2,13 @@ import { setFont, wrapText, drawLines } from './text.js';
 import { drawSlab } from './workshop-art.js';
 import { COLOR, LEDGE, measureCtx } from './base.js';
 import { PREP_STEPS, DIG_GOAL, SIFT_GOAL, WATER_ZONE, waterLevel } from '../core/prep.js';
+import { PREP_TALK } from '../core/goals.js';
+import { SPEAKERS, characterImage, drawCharacter } from './speech.js';
+
+// 안내 카드(말풍선 카드) 크기: 재료 준비·제작 화면 공통(make-screen.js 도 쓴다)
+// 말(본문)은 기본 글꼴 굵게(TALK_CARD.weight): 둥근 '주아' 글꼴은 이 크기에서 '흙'처럼 받침이 두 개인 글자가 뭉개진다.
+// 이름·제목만 주아로 쓴다(flow.md 5.8: 제목·버튼은 주아, 긴 설명은 기본 글꼴).
+export const TALK_CARD = { font: 26, lh: 38, faceW: 112, nameH: 34, weight: 700 };
 
 // 재료 준비 화면(모양 잡기 전의 다섯 장면). 제작 화면의 툴바·힌트를 쓰지 않고 장면에 필요한 것만 둔다:
 // 위 가운데 안내 카드(몇 번째 장면인지 + 할 일 한 문장), 아래 가운데 그 장면의 진행 표시,
@@ -24,8 +31,19 @@ export const prepScreen = {
   // prep: { step(장면 번호), key(장면 이름), title, text, doneText, done, value(진행 값), dev(개발용 건너뛰기 버튼) }
   // 부른 쪽에서 layout 과 3D 화면 크기를 다시 맞춘다.
   showPrep(prep) {
+    // 장면이 바뀌면 안내 카드에서 캐릭터의 말(PREP_TALK)을 처음부터 시작한다(canvas-ui.js frame).
+    if (prep.key !== this.prep?.key) {
+      this.talkStart = performance.now();
+      this.talkIndex = 0;
+    }
     this.prep = prep;
     this.pressed = null;
+  },
+
+  // 대사의 'buddy' 를 이 게임의 길잡이 아이로 바꾼다(screens.js 가 레벨을 고를 때 this.buddy 를 정한다).
+  castTalk(lines) {
+    const buddy = this.buddy ?? this.state.goal?.buddy ?? 'ari';
+    return (lines ?? []).map((l) => (l.who === 'buddy' ? { ...l, who: buddy } : l));
   },
 
   hidePrep() {
@@ -49,12 +67,15 @@ export const prepScreen = {
     const p = this.prep;
     const pad = S(16);
     const cw = Math.min(S(700), W - 2 * m);
-    // 마쳤을 때 문장이 바뀌어도 카드 높이가 달라지지 않게 두 문장 중 긴 쪽에 맞춘다.
-    setFont(measureCtx, S(21), 500);
-    const lines = [p.text, p.doneText].map((t) => wrapText(measureCtx, t, cw - 2 * pad));
-    this.prepLines = lines[p.done ? 1 : 0];
-    const rows = Math.max(lines[0].length, lines[1].length);
-    const card = { x: Math.round((W - cw) / 2), y: m, w: cw, h: pad + S(40) + S(8) + S(40) + rows * S(29) + pad + S(LEDGE) };
+    // 카드는 캐릭터 말풍선이다(drawTalkCard). 캐릭터의 말 → 할 일 안내 → 마쳤을 때 문장 중 어느 것이 나와도
+    // 카드 높이가 달라지지 않게 가장 긴 쪽에 맞춘다.
+    const textW = cw - 2 * pad - S(TALK_CARD.faceW) - S(14);
+    setFont(measureCtx, S(TALK_CARD.font), TALK_CARD.weight);
+    const wrap = (t) => wrapText(measureCtx, t, textW);
+    this.cardTalk = this.castTalk(PREP_TALK[p.key]).map((line) => ({ ...line, lines: wrap(line.text) }));
+    this.prepLines = { todo: wrap(p.text), done: wrap(p.doneText) };
+    const rows = Math.max(this.prepLines.todo.length, this.prepLines.done.length, ...this.cardTalk.map((t) => t.lines.length));
+    const card = { x: Math.round((W - cw) / 2), y: m, w: cw, h: pad + Math.max(S(TALK_CARD.faceW), S(TALK_CARD.nameH) + rows * S(TALK_CARD.lh)) + pad + S(LEDGE) };
 
     const next = { x: W - m - S(NEXT_W), y: H - m - S(72), w: S(NEXT_W), h: S(72) };
     // 진행 표시는 오른쪽 아래 버튼과 겹치지 않는 너비로 가운데에 둔다.
@@ -74,9 +95,52 @@ export const prepScreen = {
     this.free = { x: m, y: card.y + card.h, w: W - 2 * m, h: gauge.y - card.y - card.h };
   },
 
+  // 캐릭터의 말이 나오는 동안은 그 말, 끝나면 할 일 안내, 마치면 마쳤을 때 문장(초록)
   drawPrepCard(ctx, r) {
     const p = this.prep;
-    this.drawCard(ctx, r, { count: PREP_STEPS.length, step: p.step, done: p.done, title: p.title, lines: this.prepLines });
+    const talk = p.done ? null : this.cardTalk?.[this.talkIndex ?? Infinity];
+    this.drawTalkCard(ctx, r, {
+      talk,
+      last: this.cardTalk?.[this.cardTalk.length - 1],
+      title: p.title,
+      lines: talk ? talk.lines : p.done ? this.prepLines.done : this.prepLines.todo,
+      color: p.done ? COLOR.ok : COLOR.ink,
+      count: PREP_STEPS.length,
+      step: p.step,
+      done: p.done,
+    });
+  },
+
+  // 말풍선 안내 카드(재료 준비·제작 화면 공통): 왼쪽에 말하는 캐릭터 얼굴, 오른쪽 위에 이름(캐릭터가 말하는 중) 또는
+  // 제목(할 일 안내)과 몇 번째 단계인지 점, 그 아래 말. 할 일 안내(game/texts.js)는 무진의 말투라 무진이 말한다.
+  drawTalkCard(ctx, r, { talk, title, lines, color, count, step, done }) {
+    const s = this.s;
+    const pad = 16 * s;
+    drawSlab(ctx, this.art, 'sand', 0, 0, r.w, r.h, s);
+    const who = talk?.who ?? 'mujin';
+    const faceW = TALK_CARD.faceW * s;
+    drawCharacter(ctx, characterImage(who, talk?.face ?? 'explain'), { x: pad, y: pad, w: faceW, h: r.h - 2 * pad - LEDGE * s });
+    const x = pad + faceW + 14 * s;
+    const nameY = pad + 15 * s;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = COLOR.accent;
+    setFont(ctx, 22 * s, 'display');
+    ctx.fillText(talk ? SPEAKERS[who] : title, x, nameY);
+    // 단계 점: 지난 단계는 초록, 지금 단계는 크게(색만이 아니라 크기로도 구분)
+    for (let i = 0; i < count; i++) {
+      const past = i < step || (i === step && done);
+      const now = i === step && !done;
+      ctx.beginPath();
+      ctx.arc(r.w - pad - (count - 1 - i) * 22 * s - 8 * s, nameY, (now ? 8 : 6) * s, 0, Math.PI * 2);
+      ctx.fillStyle = past ? COLOR.ok : now ? COLOR.accent : COLOR.line;
+      ctx.globalAlpha = past || now ? 1 : 0.4;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = color ?? COLOR.ink;
+    setFont(ctx, TALK_CARD.font * s, TALK_CARD.weight);
+    lines.forEach((line, i) => ctx.fillText(line, x, pad + TALK_CARD.nameH * s + (i + 0.5) * TALK_CARD.lh * s));
   },
 
   // 안내 카드(재료 준비·제작 화면 공통): 몇 번째 단계인지(지난 단계 ✓, 지금 단계는 크게, 남은 단계는 빈 원), 제목, 할 일 한 문장.

@@ -27,6 +27,7 @@ export function go(event) {
   flow = step(flow, event, contentFor(event.level ?? flow.level));
   if (flow === prev) return;
   const { level } = flow;
+  ui.buddy = LEVELS[level]?.buddy; // 재료 준비·제작 말풍선의 길잡이 아이(prep-screen.js castTalk)
   if (flow.scene === 'prep') {
     // 레벨 설명 뒤: 화면을 잠깐 덮고 재료 준비의 첫 장면으로 바꾼다.
     ui.fadeThrough(() => {
