@@ -119,6 +119,17 @@ function arcArrow(ctx, cx, cy, r, from, to, size) {
   arrowHead(ctx, cx + Math.cos(to) * r, cy + Math.sin(to) * r, to + (dir * Math.PI) / 2, size * 0.16);
 }
 
+function speakerPath(ctx, cx, cy, k) {
+  ctx.beginPath();
+  ctx.moveTo(cx - k * 1.3, cy - k * 0.5);
+  ctx.lineTo(cx - k * 0.6, cy - k * 0.5);
+  ctx.lineTo(cx + k * 0.2, cy - k * 1.1);
+  ctx.lineTo(cx + k * 0.2, cy + k * 1.1);
+  ctx.lineTo(cx - k * 0.6, cy + k * 0.5);
+  ctx.lineTo(cx - k * 1.3, cy + k * 0.5);
+  ctx.closePath();
+}
+
 export const ICONS = {
   shape(ctx, cx, cy, size) {
     potPath(ctx, cx, cy, size);
@@ -134,6 +145,29 @@ export const ICONS = {
     ctx.stroke();
     arrowHead(ctx, cx - x, y, Math.PI, size * 0.13);
     arrowHead(ctx, cx + x, y, 0, size * 0.13);
+  },
+    // 소리 켜짐: 스피커와 소리 물결
+  sound(ctx, cx, cy, size) {
+    const k = size * 0.3;
+    speakerPath(ctx, cx, cy, k);
+    ctx.stroke();
+    for (const r of [0.75, 1.4]) {
+      ctx.beginPath();
+      ctx.arc(cx + k * 0.2, cy, k * r, -0.8, 0.8);
+      ctx.stroke();
+    }
+  },
+  // 소리 꺼짐: 스피커와 ✕
+  mute(ctx, cx, cy, size) {
+    const k = size * 0.3;
+    speakerPath(ctx, cx, cy, k);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + k * 0.6, cy - k * 0.55);
+    ctx.lineTo(cx + k * 1.6, cy + k * 0.55);
+    ctx.moveTo(cx + k * 1.6, cy - k * 0.55);
+    ctx.lineTo(cx + k * 0.6, cy + k * 0.55);
+    ctx.stroke();
   },
   hole(ctx, cx, cy, size) {
     for (let row = -1; row <= 1; row++) {

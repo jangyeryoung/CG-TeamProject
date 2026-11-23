@@ -12,6 +12,7 @@ import { mergeForSmooth } from './stages/smooth.js';
 import { startFire } from './stages/fire.js';
 import { finish } from './stages/result.js';
 import { setLightPreset } from '../render/lighting.js';
+import { stopLoop } from './sound.js';
 
 // 제작 진행: 레벨 시작, 단계(모양 → 다듬기 → 꾸미기 → 굽기 → 결과) 순서와 전환, 부분 바꾸기.
 
@@ -31,6 +32,7 @@ export function startLevel(index) {
   standView.group.visible = false;
   pottery.group.position.y = 0;
   campfire.reset(pottery.mesh.material);
+  stopLoop('fire');
   stage.showShelf(false);
   state.fire = null;
   stage.setAutoRotate(false);

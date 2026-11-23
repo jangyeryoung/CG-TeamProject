@@ -7,6 +7,7 @@ import { stage, pottery, marks, riverbank, workbench, ui } from '../world.js';
 import { PREP, MESSAGES } from '../texts.js';
 import { resize } from '../layout.js';
 import { setLightPreset } from '../../render/lighting.js';
+import { play, startLoop, stopLoop } from '../sound.js';
 
 // 재료 준비: 모양 잡기 전에 차례로 하는 다섯 장면(점토 캐기 → 불순물 골라내기 → 물 넣기 → 반죽하기 → 흙띠 만들기).
 // 장면마다 할 일을 마치면 '다음' 버튼이 나오고, 누르면 다음 장면으로 넘어간다(앞으로만 간다).
@@ -75,6 +76,7 @@ const SCENES = {
         const p = stage.toScreen(item.group.position);
         const d = Math.hypot(p.x - x, p.y - y);
         if (d < near) [near, s.held] = [d, item];
+        if (s.held) play('stone');
       }
       this.move(x, y);
     },
@@ -107,9 +109,11 @@ const SCENES = {
     },
     down() {
       s.pouring = true;
+      startLoop('water', 0.5);
     },
     up() {
       s.pouring = false;
+      stopLoop('water');
     },
     update(dt) {
       if (!done) {
@@ -196,7 +200,7 @@ function setStep(i) {
   workbench.show(key === 'dig' ? null : key);
   s = SCENES[key].start();
   // 개발 서버에서만 왼쪽 위에 재료 준비를 건너뛰는 버튼을 둔다(배포 빌드에는 없음).
-  ui.showPrep({ step: i, key, ...PREP[key], done: false, value: 0, dev: import.meta.env.DEV });
+  ui.showPrep({ step: i, key, ...PREP[key], done: false, value: 0, dev: import.meta.env.DEV && new URLSearchParams(location.search).has('dev') });
   resize();
   stage.setMode(key === 'dig' ? 'riverbank' : 'workbench');
   stage.finishTween(); // 장면이 바뀌는 것이므로 카메라를 옮겨 가지 않고 바로 둔다
@@ -222,6 +226,7 @@ export function endPrep() {
   workbench.show(null);
   pottery.group.visible = true;
   ui.hidePrep();
+  stopLoop('water');
   setLightPreset(stage.lights, 'base', performance.now(), true); // 재료 준비 조명을 끄고 기본 조명으로
 }
 

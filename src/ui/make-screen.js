@@ -102,21 +102,24 @@ export const makeScreen = {
     this.toastAnchor = { cx: W / 2, bottom: bottom - m, maxW: W - 2 * m };
     this.free = { x: m, y: top, w: W - 2 * m, h: bottom - top };
 
-    // 왼쪽 위: 도구 고르기(지금 단계의 도구 + 크게 보기)와 고른 도구의 옵션.
-    // 도구가 하나뿐인 단계(굽기)에는 고를 것이 없으므로 두지 않는다.
+    // 왼쪽 위: 도구 고르기와 맨 아래 힌트 버튼, 고른 도구의 옵션.
+    // 크게 보기는 쓰지 않는다(state.tools 에는 남아 있어도 여기서 뺀다). 굽기 단계는 힌트 버튼만 둔다.
     const th = S(92);
-    const dock = { x: m, y: m, w: tw + 2 * tp, h: tp + tools.length * (th + tp) + S(LEDGE) };
+    const listed = firing ? [] : tools.filter((t) => t !== 'zoom');
+    const dock = { x: m, y: m, w: tw + 2 * tp, h: tp + (listed.length + 1) * (th + tp) + S(LEDGE) };
     this.toolY = {};
-    if (tools.length > 1) tools.forEach((tool, i) => {
+    listed.forEach((tool, i) => {
       const [label, icon] = TOOL_INFO[tool];
       const y = dock.y + tp + i * (th + tp);
       this.addButton(`tool:${tool}`, 'toolbar', { x: dock.x + tp, y, w: tw, h: th }, { label, icon });
       this.toolY[`tool:${tool}`] = y;
     });
-    this.panels.toolbar.place(tools.length > 1 ? dock : null, dpr);
+    const hintY = dock.y + tp + listed.length * (th + tp);
+    this.addButton('hint:toggle', 'toolbar', { x: dock.x + tp, y: hintY, w: tw, h: th }, { label: '힌트', icon: 'hint' });
+    this.panels.toolbar.place(dock, dpr);
     this.panels.options.place(this.layoutOptions(dock, optW, S, m, m), dpr);
     this.panels.title.place(card, dpr);
-    this.layoutHint(S, m, shaping ? stack.y : firing ? gauge.y : next.y);
+    this.layoutHint(S, m, next.y, dock);
   },
 
   // 선택한 도구 오른쪽에 붙는 옵션 패널(하위 탭). 옵션이 없는 도구는 null.
@@ -148,11 +151,9 @@ export const makeScreen = {
 
   // 오른쪽 위 힌트 버튼(누르면 펼치고 접음)과 그 아래 드롭다운(토기 이름 + 목표 모양 단면 그림 + 조건 줄).
   // bottom: 드롭다운이 내려올 수 있는 아래 끝(오른쪽 아래 버튼 위)
-  layoutHint(S, m, bottom) {
+  layoutHint(S, m, bottom, dock) {
     const { W, dpr } = this;
-    const btn = { x: W - m - S(124), y: m, w: S(124), h: S(76) };
-    this.addButton('hint:toggle', 'hintBtn', btn, { label: '힌트', icon: 'hint' });
-    this.panels.hintBtn.place(btn, dpr);
+    this.panels.hintBtn.place(null, dpr); // 힌트 버튼은 왼쪽 도구 상자 안으로 옮겼다.
     if (!this.state.hintOpen) {
       this.panels.goal.place(null, dpr);
       this.panels.chart.place(null, dpr);
@@ -166,9 +167,9 @@ export const makeScreen = {
     setFont(measureCtx, S(20), 'display');
     const lines = this.state.checks.map((c) => wrapText(measureCtx, c.label, textW));
     const listH = lines.reduce((h, l) => h + l.length * S(27) + S(14), 0);
-    const top = btn.y + btn.h + S(10);
+    const top = dock.y + dock.h + S(10);
     const listY = pad + headH + chartH + S(16);
-    const r = { x: W - m - w, y: top, w, h: Math.min(listY + listH + pad + S(LEDGE), bottom - S(10) - top) };
+    const r = { x: dock.x, y: top, w, h: Math.min(listY + listH + pad + S(LEDGE), bottom - S(10) - top) };
     this.hintLayout = { pad, textW, lines, listY };
     this.panels.goal.place(r, dpr);
     this.panels.chart.place({ x: r.x + pad, y: r.y + pad + headH, w: w - 2 * pad, h: chartH }, dpr);

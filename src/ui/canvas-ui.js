@@ -22,6 +22,7 @@ import { MAKE_TALK_MS } from '../core/goals.js';
 
 // 상태 항목이 바뀌면 다시 그릴 패널
 const DEPENDS = {
+  muted: ['mute'],
   tool: ['toolbar', 'options'],
   stepIndex: ['title'],
   stepCount: ['title'],
@@ -72,6 +73,7 @@ export class CanvasUI {
       checks: [],
       live: null, // 지금 모양으로 계산한 판정 { pass, results } — 힌트의 체크 표시
       hintOpen: false,
+      muted: false,
       radii: null,
       built: RINGS, // 쌓은 고리 수
       maxBuilt: RINGS, // 쌓을 수 있는 고리 수(레벨 3 의 부분은 더 적다)
@@ -113,6 +115,7 @@ export class CanvasUI {
       toast: P(3, (c, r) => this.drawToast(c, r)),
       text: P(4, (c, r) => this.drawText(c, r)),
       countdown: P(5, (c, r) => this.drawCountdown(c, r)),
+      mute: P(5, (c, r) => this.drawButtons(c, r, 'mute')),
       prepCard: P(1, (c, r) => this.drawPrepCard(c, r)),
       prepGauge: P(1, (c, r) => this.drawPrepGauge(c, r)),
       prepDev: P(1, (c, r) => this.drawButtons(c, r, 'prepDev')),
@@ -140,7 +143,7 @@ export class CanvasUI {
     Object.assign(this.state, patch);
     for (const key of Object.keys(patch)) for (const p of DEPENDS[key] ?? []) this.panels[p].dirty = true;
     // 도구(옵션 패널), 목표·조건(힌트 드롭다운 높이), 힌트 펼침은 배치를 바꾼다.
-    if (this.W && ['tool', 'phase', 'tools', 'lastPhase', 'goal', 'checks', 'hint', 'hintOpen', 'partNames'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
+    if (this.W && ['tool', 'phase', 'tools', 'lastPhase', 'goal', 'checks', 'hint', 'hintOpen', 'partNames', 'muted'].some((k) => k in patch)) this.layout(this.W, this.H, this.dpr);
   }
 
   // 결과창은 목표 패널 자리에 뜨고, 그동안 툴바·옵션·안내·회전 버튼은 숨긴다.
@@ -182,6 +185,10 @@ export class CanvasUI {
     this.placeCountdown();
     this.placeFade();
     this.panels.resultTalk.place(null, dpr); // 결과창에서만 layoutResult 가 다시 놓는다
+    // 오른쪽 위 음소거 버튼(모든 화면 공통)
+    const mute = { x: W - m - S(76), y: m, w: S(76), h: S(76) };
+    this.addButton('sound:toggle', 'mute', mute, { icon: this.state.muted ? 'mute' : 'sound' });
+    this.panels.mute.place(mute, dpr);
 
     if (this.text) {
       for (const p of [...MAKE_PANELS, ...PREP_PANELS, 'result']) this.panels[p].place(null, dpr);
