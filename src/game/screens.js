@@ -60,8 +60,9 @@ export function showFlowText() {
   const { scene, level, line } = flow;
   if (scene === 'title') {
     resetGame();
-    // 개발 서버에서만 왼쪽 위에 레벨 바로가기 버튼(토기 이름)을 둔다(배포 빌드에는 없음).
-    ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: import.meta.env.DEV ? LEVELS.map((l) => l.name) : null });
+    // 주소 끝에 ?dev 를 붙여 열었을 때만(개발 서버에서만) 왼쪽 위에 레벨 바로가기 버튼을 둔다. 평소에는 보이지 않는다.
+    const showDev = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
+    ui.showText({ title: GAME_TITLE, button: '시작하기', devLevels: showDev ? LEVELS.map((l) => l.name) : null });
   } else {
     const intro = scene === 'intro';
     const title = intro ? LEVELS[level].name : GAME_TITLE;

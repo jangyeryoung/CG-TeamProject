@@ -7,6 +7,20 @@ import { drawPotFigure } from './pot-figure.js';
 // 대사에 말하는 사람(who)이 있으면 왼쪽에 캐릭터, 오른쪽에 말풍선을 둔다(flow.md 4). 없으면 예전처럼 글만 보인다.
 // 레벨 설명(pot 이 있을 때)에는 말풍선 아래에 만들 토기 그림을 함께 보여 준다.
 
+// 시작 화면 현판 안의 부제(제목 위에 작게 들어가는 글). 바꾸고 싶으면 이 글만 고치면 된다.
+const SUBTITLE = '옛사람처럼 빚어 보아요';
+
+// 둥근 모서리 사각형 경로(현판용).
+function slabPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 export const textScreen = {
   // 시작화면: 큰 제목 + 시작하기. 나머지: 작은 제목 + 대사(말풍선 또는 글 한 줄) + 오른쪽 아래 건너뛰기.
   layoutText(r, S, m) {
@@ -24,6 +38,10 @@ export const textScreen = {
     const speech = speechOf(line);
     if (speech?.who) {
       this.textLayout = this.layoutSpeech(r, S, m, title, speech, sh, pot);
+      return;
+    }
+    if (button) {
+      this.textLayout = this.layoutStart(r, S, title, button);
       return;
     }
 
@@ -44,6 +62,32 @@ export const textScreen = {
       this.addButton('flow:start', 'text', rect, { label: button, primary: true, big: true });
     }
     this.textLayout = t;
+  },
+
+  // 시작화면: 위쪽에 점토판 현판(부제 + 큰 제목), 그 아래에 시작하기 버튼. 버튼 아래 빈 자리는 나중에 3D 진열을 둘 자리다.
+  layoutStart(r, S, title, button) {
+    const w = Math.min(r.w - 2 * S(120), S(1000));
+    const h = S(280);
+    const x = Math.round(r.x + (r.w - w) / 2);
+    const y = Math.round(r.y + r.h * 0.1);
+    // 제목이 현판 밖으로 나가지 않게 글자 크기를 맞춘다.
+    const innerW = w - 2 * S(56);
+    let titleSize = S(96);
+    setFont(measureCtx, titleSize, 'display');
+    const natural = measureCtx.measureText(title).width;
+    if (natural > innerW) titleSize = Math.floor((titleSize * innerW) / natural);
+    const bw = S(340);
+    const bh = S(104);
+    this.addButton('flow:start', 'text', { x: Math.round(r.x + (r.w - bw) / 2), y: y + h + S(48), w: bw, h: bh }, { label: button, primary: true, big: true });
+    return {
+      slab: { x, y, w, h },
+      subSize: S(24),
+      subY: y + S(60),
+      title: [title],
+      titleSize,
+      titleLH: Math.round(titleSize * 1.2),
+      titleY: y + S(100),
+    };
   },
 
   // 캐릭터 + 말풍선 배치. 위 가운데에 작은 제목, 왼쪽에 캐릭터, 오른쪽에 말풍선(과 만들 토기 그림).
@@ -87,10 +131,80 @@ export const textScreen = {
     return { speech, titleSize, titleLH, title: titleLines, titleY, charBox, bubble, tip, pot, potBox, hint };
   },
 
+  // 시작화면 그리기: 어두운 바탕, 점토판 현판, 구멍 줄, 부제, 큰 제목
+  drawStart(ctx, r, t) {
+    const s = this.s;
+    ctx.save();
+    ctx.fillStyle = 'rgba(40, 22, 10, 0.30)'; // 공방 배경이 어둡게 비쳐 보이게
+    ctx.fillRect(0, 0, r.w, r.h);
+
+    const x = t.slab.x - r.x;
+    const y = t.slab.y - r.y;
+    const { w, h } = t.slab;
+    // 현판: 그림자 → 판 → 테두리
+    slabPath(ctx, x, y + 14 * s, w, h, 34 * s);
+    ctx.fillStyle = '#5e3d24';
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, '#ecd2ab');
+    g.addColorStop(1, '#d9b48b');
+    slabPath(ctx, x, y, w, h, 34 * s);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = 5 * s;
+    ctx.strokeStyle = '#7a5232';
+    ctx.stroke();
+
+    // 위아래 구멍 줄(공렬토기의 구멍 줄을 닮은 장식)
+    const n = 22;
+    const x0 = x + 44 * s;
+    const step = (w - 88 * s) / (n - 1);
+    ctx.fillStyle = '#4a2d1a';
+    for (let i = 0; i < n; i++) {
+      for (const cy of [y + 26 * s, y + h - 26 * s]) {
+        ctx.beginPath();
+        ctx.arc(x0 + i * step, cy, 7 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 부제와 양옆 줄
+    const cx = x + w / 2;
+    const sy = t.subY - r.y;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    setFont(ctx, t.subSize, 'display');
+    ctx.fillStyle = COLOR.ink;
+    ctx.fillText(SUBTITLE, cx, sy);
+    const tw = ctx.measureText(SUBTITLE).width;
+    ctx.strokeStyle = 'rgba(59, 38, 22, 0.55)';
+    ctx.lineWidth = 3 * s;
+    for (const dir of [-1, 1]) {
+      const x1 = cx + dir * (tw / 2 + 20 * s);
+      ctx.beginPath();
+      ctx.moveTo(x1, sy + t.subSize / 2);
+      ctx.lineTo(x1 + dir * 80 * s, sy + t.subSize / 2);
+      ctx.stroke();
+    }
+
+    // 큰 제목: 아래에 연한 그림자를 한 번 더 그려 새긴 듯 보이게 한다.
+    setFont(ctx, t.titleSize, 'display');
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    drawLines(ctx, t.title, cx, t.titleY - r.y + 2 * s, t.titleLH);
+    ctx.fillStyle = COLOR.ink;
+    drawLines(ctx, t.title, cx, t.titleY - r.y, t.titleLH);
+    ctx.restore();
+  },
+
   // 글 화면: 뒤의 3D 장면이 흐리게 비치는 바탕 위에 큰 글씨(또는 캐릭터와 말풍선)
   drawText(ctx, r) {
     const s = this.s;
     const t = this.textLayout;
+    if (t.slab) {
+      this.drawStart(ctx, r, t);
+      this.drawButtons(ctx, r, 'text');
+      return;
+    }
     ctx.fillStyle = 'rgba(250, 238, 216, 0.74)'; // 공방 배경이 비쳐 보이게
     ctx.fillRect(0, 0, r.w, r.h);
     ctx.textAlign = 'center';
