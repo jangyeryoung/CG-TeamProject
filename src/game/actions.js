@@ -7,6 +7,7 @@ import { go } from './screens.js';
 import { startStack, landStack, isDropping } from './stages/stack.js';
 import { nextPrep } from './stages/prep.js';
 import { play, toggleMuted } from './sound.js';
+import { fillHoles } from './stages/hole.js';
 
 // UI 버튼(id)을 게임 동작으로 바꾼다.
 export function handleAction(id, value) {
@@ -35,6 +36,7 @@ export function handleAction(id, value) {
     ui.toast(MESSAGES.reset);
   } else if (id === 'stack' && !isDropping() && state.phase === 'shape' && state.built < maxBuilt()) startStack();
   else if (id === 'hint:toggle') ui.update({ hintOpen: !ui.state.hintOpen });
+  else if (id === 'hole:fill') fillHoles();
   else if (id === 'sound:toggle') {
     ui.update({ muted: toggleMuted() });
     play('click'); // 소리를 켰을 때만 들린다

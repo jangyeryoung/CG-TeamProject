@@ -1,5 +1,5 @@
 import { LEVELS } from '../core/goals.js';
-import { topY, FLOOR, HEIGHT, HOLE_SIZES, holeSlots, wallAt } from '../core/pottery.js';
+import { topY, FLOOR, HEIGHT, HOLE_SIZES, holeSlots, wallAt, checkNewHole } from '../core/pottery.js';
 import { stage, pottery, marks, ui } from './world.js';
 import { state, snapshot, pushHistory, canUndo, chartState, hintLive } from './state.js';
 import { HINTS } from './texts.js';
@@ -26,9 +26,29 @@ export function commitShape(base) {
   changed();
 }
 
+// '채우기'를 누르면 구멍이 뚫릴 자리까지 모두 뚫은 구멍 목록(구멍 뚫기 도구가 아니거나 구멍 높이 정보가 없으면 null)
+export function fillTarget() {
+  const band = LEVELS[state.level].holes?.band;
+  if (state.tool !== 'hole' || !band) return null;
+  const slots = holeSlots(state.radii, ((band.from + band.to) / 2) * HEIGHT, HOLE_SIZES[state.holeSize].rho);
+  let holes = state.holes;
+  for (const s of slots) {
+    const hole = { ...s, size: state.holeSize };
+    if (!checkNewHole(state.radii, holes, hole, state.built)) holes = [...holes, hole];
+  }
+  return holes;
+}
+
+// 구멍이 3개 이상이고 더 채울 자리가 남아 있으면 true (채우기 버튼이 깜빡이는 조건)
+export function canFill() {
+  const target = fillTarget();
+  return state.holes.length >= 3 && Boolean(target) && target.length > state.holes.length;
+}
+
 // 구멍 도구를 쓰는 동안 레벨의 구멍 높이(band 가운데)에 뚫어야 할 자리를 희미하게 보여 준다.
 // 자리 크기는 고른 구멍 크기를 따른다.
 export function updateSlots() {
+  ui.update({ fillReady: canFill() });
   const band = LEVELS[state.level].holes?.band;
   if (state.tool !== 'hole' || !band) {
     marks.hideSlots();

@@ -12,10 +12,20 @@ const STROKE = { kind: 'free', points: [{ y: 1, theta: 0 }, { y: 1.1, theta: 0.2
 function solveHoles(goal, radii) {
   const spec = goal.holes;
   if (!spec) return [];
-  const n = Array.isArray(spec.count) ? spec.count[0] : spec.count;
   const size = spec.size ? [].concat(spec.size)[0] : 'small';
   const t = spec.band ? (spec.band.from + spec.band.to) / 2 : 0.5;
   const holes = [];
+  if (spec.ring) {
+    // 둘레를 따라 구멍 자리를 모두 뚫는다.
+    for (const slot of P.holeSlots(radii, t * P.HEIGHT, P.HOLE_SIZES[size].rho)) {
+      const h = { ...slot, size };
+      const why = P.checkNewHole(radii, holes, h);
+      assert.equal(why, null, `${goal.id}: 예시 구멍 자리 생성 실패 (${why})`);
+      holes.push(h);
+    }
+    return holes;
+  }
+  const n = Array.isArray(spec.count) ? spec.count[0] : spec.count;
   for (let i = 0; i < n; i++) {
     const h = { y: t * P.HEIGHT, theta: (i / n) * Math.PI * 2 - Math.PI + 0.1, rho: P.HOLE_SIZES[size].rho, size };
     const why = P.checkNewHole(radii, holes, h);
@@ -92,13 +102,26 @@ for (const goal of LEVELS.filter((g) => !g.parts)) {
     test(`${goal.id}: 구멍이 모자라면 '더 뚫어' 안내`, () => {
       const checks = J.buildChecks(goal);
       const guide = J.guideRadii(goal);
-      const holes = solveHoles(goal, guide).slice(1);
+      const all = solveHoles(goal, guide);
+      const holes = goal.holes.ring ? all.slice(0, 3) : all.slice(1);
       const res = J.judge(checks, guide, holes);
       const holeRes = res.results[checks.findIndex((c) => c.label === goal.holes.text)];
       assert.equal(holeRes.ok, false);
-      assert.match(holeRes.hint, /1개 더 뚫어/);
+      assert.match(holeRes.hint, goal.holes.ring ? /더 뚫어/ : /1개 더 뚫어/);
     });
+
+    if (goal.holes.ring) {
+      test(`${goal.id}: 둘레 구멍 자리의 ${goal.holes.ring.cover * 100}% 이상 뚫어야 통과`, () => {
+        const checks = J.buildChecks(goal);
+        const guide = J.guideRadii(goal);
+        const all = solveHoles(goal, guide);
+        const need = Math.ceil(goal.holes.ring.cover * all.length);
+        assert.equal(J.judge(checks, guide, all.slice(0, need)).pass, true);
+        assert.equal(J.judge(checks, guide, all.slice(0, need - 1)).pass, false);
+      });
+    }
   }
+  
 
   test(`${goal.id}: 브러시 조작만으로 목표 모양에 도달 가능(탐욕 시뮬레이션)`, () => {
     const r = brushTo(J.guideRadii(goal));

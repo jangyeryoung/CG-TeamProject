@@ -115,8 +115,8 @@ export const makeScreen = {
       this.toolY[`tool:${tool}`] = y;
     });
     const hintY = dock.y + tp + listed.length * (th + tp);
-    this.addButton('hint:toggle', 'toolbar', { x: dock.x + tp, y: hintY, w: tw, h: th }, { label: '힌트', icon: 'hint' });
-    this.panels.toolbar.place(dock, dpr);
+    if (!firing) this.addButton('hint:toggle', 'toolbar', { x: dock.x + tp, y: hintY, w: tw, h: th }, { label: '힌트', icon: 'hint' });
+    this.panels.toolbar.place(firing ? null : dock, dpr);
     this.panels.options.place(this.layoutOptions(dock, optW, S, m, m), dpr);
     this.panels.title.place(card, dpr);
     this.layoutHint(S, m, next.y, dock);
@@ -129,7 +129,8 @@ export const makeScreen = {
     if (kind !== 'hole' && kind !== 'pattern' && kind !== 'zoom') return null;
     const pad = S(12);
     const items = kind === 'hole' ? HOLE_SIZES : PATTERN_KINDS;
-    const h = kind === 'zoom' ? S(340) : S(34) + Object.keys(items).length * S(66) + S(4);
+    const extra = kind === 'hole' ? 1 : 0;
+    const h = kind === 'zoom' ? S(340) : S(34) + (Object.keys(items).length + extra) * S(66) + S(4);
     const y = Math.min(Math.max(minY, this.toolY[`tool:${kind}`]), this.H - m - h);
     const r = { x: tool.x + tool.w + S(8), y, w, h };
     if (kind !== 'zoom') {
@@ -140,6 +141,7 @@ export const makeScreen = {
         else this.addButton(`pattern:${key}`, 'options', rect, { label: item.label, swatch: key });
         by += S(66);
       }
+      if (kind === 'hole') this.addButton('hole:fill', 'options', { x: r.x + pad, y: by, w: w - 2 * pad, h: S(58) }, { label: '채우기' });
     } else {
       const top = y + S(100);
       const bottom = y + h - S(48);
@@ -154,7 +156,7 @@ export const makeScreen = {
   layoutHint(S, m, bottom, dock) {
     const { W, dpr } = this;
     this.panels.hintBtn.place(null, dpr); // 힌트 버튼은 왼쪽 도구 상자 안으로 옮겼다.
-    if (!this.state.hintOpen) {
+    if (!this.state.hintOpen || this.state.phase === 'fire') {
       this.panels.goal.place(null, dpr);
       this.panels.chart.place(null, dpr);
       return;

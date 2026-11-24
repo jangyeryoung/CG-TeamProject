@@ -40,4 +40,5 @@ export const MESSAGES = {
   hardened: '아래쪽은 이미 굳어서 잡을 수 없어요. 최근에 쌓은 위쪽을 잡아 주세요.',
   digMiss: '붉은 점토가 있는 곳을 눌러 주세요.',
   coilMiss: '반죽을 누른 채 위아래로 굴려 주세요.',
+  fillNeed: '알맞은 자리에 구멍을 세 개 뚫어 주세요.',
 };

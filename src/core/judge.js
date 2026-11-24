@@ -1,4 +1,4 @@
-import { HEIGHT, RINGS, HOLE_SIZES } from './pottery.js';
+import { HEIGHT, RINGS, HOLE_SIZES, holeSlots, holeDistance, radiusAt } from './pottery.js';
 import { stretch } from './parts.js';
 import { TOLERANCE_SCALE } from './goals.js';
 
@@ -174,6 +174,17 @@ function holeTests(spec) {
       if (!holes.length) return SKIP;
       const out = holes.filter((h) => h.y / HEIGHT < from - tol || h.y / HEIGHT > to + tol).length;
       return out ? fail(`구멍을 ${label}에 만들어 주세요. 지금 ${out}개가 벗어나 있어요.`) : PASS;
+    });
+  }
+  if (spec.ring && spec.band) {
+    tests.push(({ holes, radii }) => {
+      if (!holes.length) return SKIP;
+      const sy = ((spec.band.from + spec.band.to) / 2) * HEIGHT;
+      const R = radiusAt(radii, sy);
+      const slots = holeSlots(radii, sy, holes[0].rho);
+      const covered = slots.filter((s) => holes.some((h) => holeDistance(h, R, s.y, s.theta) < h.rho + s.rho)).length;
+      const need = Math.ceil(spec.ring.cover * slots.length);
+      return covered >= need ? PASS : fail(`구멍을 둘레를 따라 더 뚫어 주세요. (자리 ${slots.length}개 중 ${covered}개)`);
     });
   }
   if (spec.level) {

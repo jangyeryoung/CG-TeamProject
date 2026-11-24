@@ -1,7 +1,8 @@
-import { checkNewHole, HOLE_SIZES } from '../../core/pottery.js';
+import { checkNewHole, HOLE_SIZES, HEIGHT, holeSlots, holeDistance, radiusAt } from '../../core/pottery.js';
+import { LEVELS } from '../../core/goals.js';
 import { marks, ui } from '../world.js';
 import { state, snapshot, pushHistory } from '../state.js';
-import { changed, wallUnder } from '../sync.js';
+import { changed, wallUnder, fillTarget } from '../sync.js';
 import { MESSAGES } from '../texts.js';
 
 // 구멍 도구: 누른 채 위치를 맞추고, 손을 떼면 뚫는다.
@@ -17,6 +18,18 @@ export function previewHole(o, x, y) {
   }
   const size = state.holeSize;
   o.candidate = { y: wall.y, theta: wall.theta, rho: HOLE_SIZES[size].rho, size };
+  const band = LEVELS[state.level].holes?.band;
+  if (band) {
+    const sy = ((band.from + band.to) / 2) * HEIGHT;
+    const R = radiusAt(state.radii, sy);
+    let best = null;
+    let bd = Infinity;
+    for (const s of holeSlots(state.radii, sy, o.candidate.rho)) {
+      const d = holeDistance(s, R, wall.y, wall.theta);
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (best && bd < o.candidate.rho * 3) o.candidate = { ...best, size };
+  }
   o.reason = checkNewHole(state.radii, state.holes, o.candidate, state.built);
   marks.showHole(state.radii, o.candidate, !o.reason, wall.inner);
 }
@@ -33,5 +46,14 @@ export function finishHole(o) {
   }
   pushHistory(snapshot());
   state.holes = [...state.holes, o.candidate];
+  changed();
+}
+
+export function fillHoles() {
+  if (state.holes.length < 3) { ui.toast(MESSAGES.fillNeed); return; }
+  const holes = fillTarget();
+  if (!holes || holes.length === state.holes.length) return;
+  pushHistory(snapshot());
+  state.holes = holes;
   changed();
 }

@@ -38,6 +38,7 @@ const DEPENDS = {
   built: ['chart', 'stack', 'gauge'],
   maxBuilt: ['chart', 'stack', 'gauge'],
   holes: ['chart'],
+  fillReady: ['options'],
   guide: ['chart'],
   hint: ['title'],
   phase: ['toolbar', 'stack', 'submit', 'gauge', 'edit'],
@@ -68,6 +69,7 @@ export class CanvasUI {
       part: 0, // 레벨 3 모양 단계에서 빚는 부분
       partNames: null, // 부분 이름들(부분이 있는 레벨만). 모양 단계에 위쪽 가운데 부분 고르기 버튼이 생긴다.
       zoom: 1,
+      fillReady: false, // 구멍 채우기 버튼이 깜빡이는 중인지
       canUndo: false,
       goal: null,
       checks: [],
@@ -301,6 +303,7 @@ export class CanvasUI {
     }
     this.fadeToast(now);
     this.stepFade(now);
+    if (this.state.fillReady) this.panels.options.dirty = true; // 깜빡임을 위해 매 프레임 다시 그린다
     for (const p of Object.values(this.panels)) p.redraw();
   }
 
@@ -345,6 +348,18 @@ export class CanvasUI {
     // 아래의 글자·아이콘 위치 계산은 면(faceH) 기준으로 한다.
     b = { ...b, h: faceH };
     y += down;
+    
+    // 구멍을 3개 이상 뚫었을 때 '채우기' 버튼 가장자리가 주황색으로 깜빡인다(채울 자리가 남아 있는 동안).
+    if (b.id === 'hole:fill' && this.state.fillReady && enabled) {
+      const t = (Math.sin(performance.now() / 200) + 1) / 2; // 0~1을 오가는 값
+      ctx.save();
+      ctx.globalAlpha = 0.35 + 0.65 * t;
+      ctx.strokeStyle = COLOR.accent;
+      ctx.lineWidth = (3 + 3 * t) * s;
+      roundRect(ctx, x + 2 * s, y + 2 * s, b.w - 4 * s, b.h - 4 * s, 14 * s);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const fg = !enabled ? '#68503b' : filled ? COLOR.onAccent : COLOR.ink;
     ctx.fillStyle = fg;
