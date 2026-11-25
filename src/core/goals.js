@@ -20,6 +20,7 @@
 //             size      'small' | 'medium' | 'large' 또는 그 배열 (생략하면 크기 무관)
 //             band      { from, to, label, tolerance? } 구멍 중심이 있어야 할 높이 비율
 //             level     구멍들의 높이 차 허용 범위(높이 비율, 생략 가능)
+//             ring      { cover } 구멍 자리(둘레를 따라 고르게 나눈 칸) 중 cover 비율 이상을 뚫어야 통과(예: 0.8 = 80%)
 // patterns  : (생략 가능) { none: true } 무늬를 새기지 않아야 통과 — 화면 문장 '무늬가 없어요'
 // parts     : (생략 가능) 따로 빚어 이어 붙이는 두 부분(아래, 위). 있으면 레벨의 guide·shape 대신 부분마다
 //             { name, description, rings, guide, shapeText, shape } 를 둔다. rings 는 그 부분을 쌓을 수 있는 고리 수
@@ -35,7 +36,7 @@ export const TOLERANCE_SCALE = 1.0;
 
 // ── 대사(스토리·레벨 설명·결과창 칭찬·엔딩) ─────────────────────
 // 대사 하나 = { who, face, text }. 화면을 누를 때마다 다음 대사로 넘어간다.
-//   who  : 말하는 캐릭터 'mujin'(토기 장인 무진) | 'ari'(어린 탐험가 아리) | 'darae'(마을 소녀 다래)
+//   who  : 말하는 캐릭터 'mujin'(안내하는 어른 무진) | 'ari'(어린 탐험가 아리) | 'darae'(마을 소녀 다래)
 //          | 'buddy'(그 레벨의 길잡이 아이: 레벨 데이터 buddy. 공렬토기는 다래, 제기형 토기는 아리)
 //   face : 표정 그림(public/images/characters/{who}-{face}.png)
 //          무진 smile·explain·cheer·think·talk, 아리·다래 laugh·surprised·think·explain·talk
@@ -51,7 +52,7 @@ export const STORY = [
   { who: 'buddy', face: 'talk', text: '반달 모양 돌칼로 곡식을 거두고, 돌도끼로 나무를 베지.' },
   { who: 'buddy', face: 'think', text: '그런데 거둔 곡식은 어디에 담고, 음식은 어디에 끓일까?' },
   { who: 'buddy', face: 'explain', text: '그래서 우리 마을 사람들은 흙을 빚어 불에 구운 토기를 써.' },
-  { who: 'mujin', face: 'smile', text: '허허, 새 도공이 왔구나. 나는 토기 장인 무진이란다.' },
+  { who: 'mujin', face: 'smile', text: '허허, 새 친구가 왔구나. 나는 무진이라고 한단다. 이 마을에서 토기를 만들고 있지.' },
   { who: 'mujin', face: 'explain', text: '오늘은 나랑 같이 토기를 빚어 보자꾸나!' },
 ];
 
@@ -74,7 +75,7 @@ export const MAKE_TALK = {
   smooth: [{ who: 'buddy', face: 'think', text: '겉면을 만져 보니 울퉁불퉁한 부분이 보여! 어디부터 다듬을까?' }],
   decorate: [{ who: 'mujin', face: 'explain', text: '작은 자국은 입구 바로 아래에 내 보렴. 간격도 살펴보자.' }],
   fire: [
-    { who: 'mujin', face: 'explain', text: '잘 마른 그릇에 열을 가하면 단단한 토기로 변해 가지.' },
+    { who: 'mujin', face: 'explain', text: '잘 마른 그릇 위에 땔감을 덮고 불을 붙여 구우면 단단한 토기로 변해 가지.' },
     { who: 'buddy', face: 'laugh', text: '우와! 우리가 만든 그릇이 어떤 모습일지 궁금해!' },
   ],
 };
@@ -90,7 +91,7 @@ export const RETRY = {
 
 // 엔딩(결과창의 마치기 뒤)
 export const ENDING = [
-  { who: 'mujin', face: 'cheer', text: '정말 잘 해냈구나! 이제 너도 고리울 마을의 어엿한 도공이야.' },
+  { who: 'mujin', face: 'cheer', text: '정말 잘 해냈구나! 이제 토기가 어떻게 만들어지는지 알게 되었어.' },
   { who: 'mujin', face: 'explain', text: '흙을 캐고, 반죽하고, 쌓아 올리고, 불에 굽고. 옛사람들도 이렇게 토기를 만들었단다.' },
   { who: 'buddy', face: 'laugh', text: '네가 만든 토기는 마을 사람들이 소중히 쓸 거야! 또 놀러 와, 기다릴게!' },
 ];
@@ -115,7 +116,7 @@ export const LEVELS = [
       text: '토기의 입구 아래 둘레를 따라 구멍이 쭉 있어요',
       count: [1, Infinity],
       ring: { cover: 0.8 },
-      band: { from: 0.78, to: 0.92, label: '입구 바로 아래', tolerance: 0.06 },
+      band: { from: 0.80, to: 0.94, label: '입구 바로 아래', tolerance: 0.06 },
     },
   },
   {
@@ -123,14 +124,14 @@ export const LEVELS = [
     name: '제기형 토기',
     buddy: 'ari', // 이 레벨의 길잡이 아이(스토리·레벨 설명·엔딩)
     intro: [
-      { who: 'ari', face: 'explain', text: '이건 제기형 토기야. 마을에서 제사를 지낼 때 쓰는 그릇이야.' },
-      { who: 'ari', face: 'talk', text: '마을 언덕 꼭대기의 제사 터에서 불을 피우고 이런 그릇을 쓴대.' },
-      { who: 'ari', face: 'think', text: '무엇을 담냐고? 굽 위 접시에 음식을 담아서 제사상에 올려.' },
-      { who: 'ari', face: 'explain', text: '이 제기형 토기는 고급 식기로, 귀한 손님께 음식을 내놓을 때도 썼을 거래.' },
+      { who: 'ari', face: 'explain', text: '이건 제기형 토기야. 굽이 달린 접시 모양 그릇이지.' },
+      { who: 'ari', face: 'talk', text: '굽 위에 둥근 접시가 얹힌 모양이라 기둥 위에 그릇이 올라간 것 같아.' },
+      { who: 'ari', face: 'think', text: '어디에 썼냐고? 정확히 어떻게 썼는지는 아직 확실하지 않대.' },
+      { who: 'ari', face: 'explain', text: '그래도 남아 있는 모양을 보며 우리도 직접 만들어 보자!' },
       { who: 'mujin', face: 'explain', text: '받침 기둥과 접시를 따로 빚은 다음 이어 붙이자꾸나.' },
       { who: 'mujin', face: 'smile', text: '다 붙이면 이음매를 매끈하게 다듬어 주렴.' },
     ],
-    praise: { who: 'mujin', face: 'cheer', text: '훌륭하구나! 접시와 기둥이 단단히 붙었어. 제사 때 정성껏 쓸 수 있겠구나!' },
+    praise: { who: 'mujin', face: 'cheer', text: '훌륭하구나! 접시와 기둥이 단단히 붙었어. 모양이 아주 반듯하구나!' },
     description: '받침 기둥과 접시를 따로 빚고, 이어 붙여 다듬어요.',
     parts: [
       {

@@ -33,6 +33,11 @@ function asMujin(text) {
     .replace(/([가-힣])어요/g, '$1구나');
 }
 
+// 문장 끝에 마침표·느낌표·물음표가 없으면 mark 를 붙인다.
+function endWith(text, mark) {
+  return /[.!?]$/.test(text) ? text : text + mark;
+}
+
 // 결과창에서 무진이 하는 말(result-screen.js 가 말풍선으로 그린다, docs/scenario.md 7장 '잘한 점 → 살펴볼 점'):
 // text 첫 말(성공: 레벨 칭찬, 실패: '음, 조금 아쉽구나!'),
 // items 조건마다 한 줄 — 맞힌 조건(✓)은 조건 문장을 무진 말투로, 틀린 조건(✗)은 고칠 방향(judge.js hint), 맞힌 것 먼저,
@@ -42,8 +47,8 @@ function resultTalk(pass, checks, results) {
   const fix = [];
   checks.forEach((c, i) => {
     const r = results[i];
-    if (r?.ok === false) fix.push({ ok: false, text: asMujin(r.hint ?? c.label) });
-    else good.push({ ok: true, text: asMujin(c.label) });
+        if (r?.ok === false) fix.push({ ok: false, text: endWith(asMujin(r.hint ?? c.label), '.') });
+    else good.push({ ok: true, text: endWith(asMujin(c.label), '!') });
   });
   if (pass) {
     const praise = LEVELS[state.level].praise;

@@ -10,14 +10,18 @@ const SOUNDS = {
   water: ['water.mp3', 1, true],
   stone: ['stone.mp3', 0.6, false],
   fire: ['fire.mp3', 1, true],
+  dig: ['dig.mp3', 0.5, false],
+  knead: ['knead.mp3', 1, true],
+  coil: ['coil.mp3', 1, true],
 };
+const SFX_SCALE = 0.7;
 const BGM_END = 169; // bgm.mp3 는 169초쯤부터 조용해지므로 거기서 처음으로 되돌린다.
 
 const audios = {};
 for (const [name, [file, volume, loop]] of Object.entries(SOUNDS)) {
   const a = new Audio(BASE + file);
   a.preload = 'auto';
-  a.volume = volume;
+  a.volume = name === 'bgm' ? volume : volume * SFX_SCALE;
   a.loop = loop;
   audios[name] = a;
 }
@@ -42,6 +46,11 @@ export function play(name) {
 export function startLoop(name, from = 0) {
   audios[name].currentTime = from;
   start(name);
+}
+
+// 이미 울리는 중이면 그대로 두고, 멈춰 있을 때만 시작한다(누른 채 움직이는 동안 매번 처음으로 되돌아가지 않게)
+export function keepLoop(name) {
+  if (audios[name].paused) start(name);
 }
 
 export function stopLoop(name) {

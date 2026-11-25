@@ -7,7 +7,7 @@ import { stage, pottery, marks, riverbank, workbench, ui } from '../world.js';
 import { PREP, MESSAGES } from '../texts.js';
 import { resize } from '../layout.js';
 import { setLightPreset } from '../../render/lighting.js';
-import { play, startLoop, stopLoop } from '../sound.js';
+import { play, startLoop, keepLoop, stopLoop } from '../sound.js';
 
 // 재료 준비: 모양 잡기 전에 차례로 하는 다섯 장면(점토 캐기 → 불순물 골라내기 → 물 넣기 → 반죽하기 → 흙띠 만들기).
 // 장면마다 할 일을 마치면 '다음' 버튼이 나오고, 누르면 다음 장면으로 넘어간다(앞으로만 간다).
@@ -36,6 +36,8 @@ function onPlane(x, y, h) {
 
 function finish(value) {
   done = true;
+  stopLoop('knead');
+  stopLoop('coil');
   ui.updatePrep({ done: true, value });
 }
 
@@ -54,6 +56,7 @@ const SCENES = {
         return;
       }
       if (riverbank.busy || s.dug >= DIG_GOAL) return;
+      play('dig');
       s.dug++;
       riverbank.dig(p.point, () => {
         s.landed++;
@@ -139,8 +142,10 @@ const SCENES = {
       if (!p || workbench.clay.topAt(p.x, p.z) <= 0) {
         s.last = null; // 흙 밖으로 나가면 누르지 않은 것으로 본다
         workbench.pressClay(null);
+        stopLoop('knead');
         return;
       }
+      keepLoop('knead');
       if (s.last) s.travel = Math.min(KNEAD_GOAL, s.travel + Math.hypot(p.x - s.last.x, p.z - s.last.z));
       s.last = { x: p.x, z: p.z };
       workbench.pressClay(p.x, p.z);
@@ -148,6 +153,7 @@ const SCENES = {
     up() {
       s.last = null;
       workbench.pressClay(null);
+      stopLoop('knead');
     },
     update() {
       const progress = s.travel / KNEAD_GOAL;
@@ -165,8 +171,10 @@ const SCENES = {
     },
     down(x, y) {
       const p = onPlane(x, y, coilRadius(s.length));
-      if (p && Math.abs(p.x - 0.25) < s.length / 2 + 0.4 && Math.abs(p.z - s.z) < 0.6) s.lastZ = p.z;
-      else ui.toast(MESSAGES.coilMiss);
+      if (p && Math.abs(p.x - 0.25) < s.length / 2 + 0.4 && Math.abs(p.z - s.z) < 0.6) {
+        s.lastZ = p.z;
+        keepLoop('coil');
+      } else ui.toast(MESSAGES.coilMiss);
     },
     move(x, y) {
       const p = s.lastZ !== null && onPlane(x, y, coilRadius(s.length));
@@ -179,6 +187,7 @@ const SCENES = {
     },
     up() {
       s.lastZ = null;
+      stopLoop('coil');
     },
     update() {
       const progress = (s.length - COIL_START) / (COIL_GOAL - COIL_START);
@@ -227,6 +236,8 @@ export function endPrep() {
   pottery.group.visible = true;
   ui.hidePrep();
   stopLoop('water');
+  stopLoop('knead');
+  stopLoop('coil');
   setLightPreset(stage.lights, 'base', performance.now(), true); // 재료 준비 조명을 끄고 기본 조명으로
 }
 
