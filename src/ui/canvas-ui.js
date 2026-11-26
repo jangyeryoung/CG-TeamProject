@@ -28,6 +28,7 @@ const DEPENDS = {
   stepCount: ['title'],
   holeSize: ['options'],
   part: ['parts'],
+  partReady: ['parts'],
   patternKind: ['options'],
   zoom: ['options'],
   canUndo: ['edit'],
@@ -138,7 +139,7 @@ export class CanvasUI {
     if ('phase' in patch) {
       this.talkStart = now;
       this.talkIndex = 0;
-    } else if ('tool' in patch && patch.tool !== this.state.tool && now - (this.talkStart ?? 0) > 300) {
+    } else if (('tool' in patch && patch.tool !== this.state.tool || 'part' in patch && patch.part !== this.state.part) && now - (this.talkStart ?? 0) > 300) {
       this.talkStart = null;
       this.talkIndex = Infinity;
     }
@@ -229,6 +230,7 @@ export class CanvasUI {
     if (b.id === 'undo') return this.state.canUndo;
     if (b.id === 'stack') return this.state.built < this.state.maxBuilt; // 끝까지 쌓으면 누를 수 없다.
     if (b.id === 'hole:fill') return this.state.fillReady; // 구멍을 3개 이상 뚫고 채울 자리가 남았을 때만
+    if (b.id.startsWith('part:') && b.id !== 'part:0') return this.state.partReady; // 접시는 받침 기둥을 다 쌓은 뒤에만
     if (b.id === 'result:next') return this.result.pass; // 실패하면 보이되 누를 수 없다.
     return true;
   }

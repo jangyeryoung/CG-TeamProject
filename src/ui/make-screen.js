@@ -4,7 +4,7 @@ import { HOLE_SIZES, BASE_RINGS } from '../core/pottery.js';
 import { drawSlab } from './workshop-art.js';
 import { PATTERN_KINDS } from '../core/patterns.js';
 import { COLOR, LEDGE, measureCtx } from './base.js';
-import { MAKE_TALK } from '../core/goals.js';
+import { MAKE_TALK, MAKE_TALK_PARTS } from '../core/goals.js';
 import { TALK_CARD } from './prep-screen.js';
 
 // 제작 화면. 재료 준비 화면(prep-screen.js)과 같은 짜임이다: 위 가운데 안내 카드(몇 번째 단계인지 + 할 일 한 문장),
@@ -45,7 +45,8 @@ export const makeScreen = {
     const textW = cw - 2 * pad - S(TALK_CARD.faceW) - S(14);
     setFont(measureCtx, S(TALK_CARD.font), TALK_CARD.weight);
     const wrap = (text) => wrapText(measureCtx, text, textW);
-    this.cardTalk = this.castTalk(MAKE_TALK[phase]).map((line) => ({ ...line, lines: wrap(line.text) }));
+    const talkSet = partNames ? { ...MAKE_TALK, ...MAKE_TALK_PARTS } : MAKE_TALK; // 부분이 있는 레벨은 전용 대사로 덮어쓴다
+    this.cardTalk = this.castTalk(talkSet[phase]).map((line) => ({ ...line, lines: wrap(line.text) }));
     this.cardLines = wrap(hint.text);
     const maxLines = Math.max(this.cardLines.length, ...this.cardTalk.map((t) => t.lines.length));
     const textH = S(TALK_CARD.nameH) + maxLines * S(TALK_CARD.lh);

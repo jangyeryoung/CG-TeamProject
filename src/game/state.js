@@ -93,6 +93,14 @@ export function maxBuilt() {
   return LEVELS[state.level].parts?.[state.part].rings ?? RINGS;
 }
 
+// 제기형: 접시(1번 부분)는 받침 기둥(0번 부분)을 끝까지 쌓아야 빚을 수 있다.
+export function partReady() {
+  const parts = LEVELS[state.level].parts;
+  if (!parts) return false;
+  const built = state.part === 0 ? state.built : (state.parts[0]?.built ?? BASE_RINGS);
+  return built >= parts[0].rings;
+}
+
 // 힌트의 단면 그림: 모양 단계면 지금 부분의 점선 모양(부분 높이에 맞춤), 붙이기·다듬기 단계면 이어 붙인 모양.
 export function chartState() {
   const level = LEVELS[state.level];

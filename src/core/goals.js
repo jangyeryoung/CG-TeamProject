@@ -71,13 +71,27 @@ export const MAKE_TALK = {
     { who: 'mujin', face: 'explain', text: '흙을 길게 늘여 만든 띠를 하나씩 이어 쌓아 보자꾸나.' },
     { who: 'mujin', face: 'smile', text: '띠와 띠 사이가 벌어지지 않게 이어 붙이는 게 중요하단다.' },
   ],
-  join: [{ who: 'mujin', face: 'explain', text: '받침이 한쪽으로 기울지 않는지 확인해 보렴.' }],
+  join: [
+    { who: 'mujin', face: 'explain', text: '접시를 아래로 끌어 내려 받침 기둥 위에 붙여 보렴.' },
+    { who: 'mujin', face: 'smile', text: '받침이 한쪽으로 기울지 않는지도 확인해 보렴.' },
+  ],
   smooth: [{ who: 'buddy', face: 'think', text: '겉면을 만져 보니 울퉁불퉁한 부분이 보여! 어디부터 다듬을까?' }],
   decorate: [{ who: 'mujin', face: 'explain', text: '작은 자국은 입구 바로 아래에 내 보렴. 간격도 살펴보자.' }],
   fire: [
     { who: 'mujin', face: 'explain', text: '잘 마른 그릇 위에 땔감을 덮고 불을 붙여 구우면 단단한 토기로 변해 가지.' },
     { who: 'buddy', face: 'laugh', text: '우와! 우리가 만든 그릇이 어떤 모습일지 궁금해!' },
   ],
+};
+
+// 부분이 있는 레벨(제기형 토기)의 모양·다듬기 단계 말풍선. MAKE_TALK 의 같은 이름 대사 대신 쓰인다(ui/make-screen.js).
+export const MAKE_TALK_PARTS = {
+  shape: [
+    { who: 'mujin', face: 'explain', text: '제기형 토기는 받침 기둥과 접시, 두 부분을 따로 만든단다.' },
+    { who: 'mujin', face: 'explain', text: '먼저 받침 기둥부터 쌓기를 눌러 쌓고, 옆면을 당겨 모양을 잡아 보렴.' },
+    { who: 'buddy', face: 'talk', text: '기둥을 끝까지 쌓으면 접시 만들기로 넘어가! 그때 접시도 만들자!' },
+    { who: 'mujin', face: 'smile', text: "두 부분을 다 만들면 '다음 단계'를 눌러 하나로 붙이자꾸나." },
+  ],
+  smooth: [{ who: 'buddy', face: 'think', text: '이제 한 덩어리가 됐어! 붙인 자리를 문질러 매끈하게 다듬자.' }],
 };
 
 // 결과창에서 실패했을 때 무진의 말: 첫 문장 + 고칠 곳(판정 코드 judge.js 가 만든 안내, 최대 2개) + 끝 문장.

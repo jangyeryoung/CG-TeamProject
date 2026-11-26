@@ -1,8 +1,8 @@
 import { LEVELS } from '../core/goals.js';
 import { topY, FLOOR, HEIGHT, HOLE_SIZES, holeSlots, wallAt, checkNewHole } from '../core/pottery.js';
 import { stage, pottery, marks, ui } from './world.js';
-import { state, snapshot, pushHistory, canUndo, chartState, hintLive } from './state.js';
-import { HINTS } from './texts.js';
+import { state, snapshot, pushHistory, canUndo, chartState, hintLive, partReady } from './state.js';
+import { HINTS, PART_HINTS } from './texts.js';
 
 // 상태를 화면(토기 메시·편집 표시·UI)에 반영한다.
 
@@ -15,7 +15,7 @@ export function drawPot(patterns) {
 
 export function changed() {
   drawPot(state.patterns);
-  ui.update({ ...chartState(), holes: state.holes, canUndo: canUndo(), live: hintLive() });
+  ui.update({ ...chartState(), holes: state.holes, canUndo: canUndo(), live: hintLive(), partReady: partReady() });
   updateSlots();
 }
 
@@ -63,7 +63,8 @@ export function setTool(tool) {
   updateSlots();
   marks.hide();
   stage.setMode(tool);
-  ui.update({ tool, hint: HINTS[tool] });
+  const hint = tool === 'shape' && LEVELS[state.level].parts ? PART_HINTS[state.part] : HINTS[tool];
+  ui.update({ tool, hint });
 }
 
 // 화면 (x, y) 아래의 토기(hit)와 옆벽(wall: 표면 좌표·면, 옆벽이 아니면 null)

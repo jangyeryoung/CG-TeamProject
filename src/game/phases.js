@@ -4,7 +4,7 @@ import { buildChecks, guideRadii } from '../core/judge.js';
 import { stage, pottery, standView, campfire, ui } from './world.js';
 import { state, resetPot, clearHistory, markPhaseStart, maxBuilt, shownCheck } from './state.js';
 import { changed, setTool } from './sync.js';
-import { MESSAGES } from './texts.js';
+import { MESSAGES, PART_HINTS } from './texts.js';
 import { resize } from './layout.js';
 import { cancelStack } from './stages/stack.js';
 import { startJoin } from './stages/join.js';
@@ -70,7 +70,7 @@ export function switchPart(part) {
     state.built = next.built;
   } else resetPot();
   markPhaseStart();
-  ui.update({ part });
+  ui.update({ part, hint: PART_HINTS[part] });
   showGoal();
   changed();
 }

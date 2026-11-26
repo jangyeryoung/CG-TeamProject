@@ -2,6 +2,10 @@ import { topY, STACK_RINGS } from '../../core/pottery.js';
 import { dropRing } from '../world.js';
 import { state, snapshot, pushHistory, maxBuilt } from '../state.js';
 import { changed } from '../sync.js';
+import { switchPart } from '../phases.js';
+import { ui } from '../world.js';
+import { MESSAGES } from '../texts.js';
+import { LEVELS } from '../../core/goals.js';
 
 // 쌓기: 지금 입구 반지름 그대로의 흙 고리(새 층)를 위에서 떨어뜨리고, 닿으면 토기의 새 층으로 합친다.
 // 아래 층들은 그대로 두고 조작할 수 있는 부분만 늘어난다.
@@ -30,6 +34,14 @@ export function landStack() {
   drop = null;
   dropRing.hide();
   changed();
+  // 제기형: 받침 기둥을 끝까지 쌓으면 잠시 뒤 접시로 넘어간다.
+  if (state.phase === 'shape' && state.part === 0 && LEVELS[state.level].parts && state.built >= maxBuilt()) {
+    setTimeout(() => {
+      if (state.phase !== 'shape' || state.part !== 0 || state.built < maxBuilt()) return; // 그 사이 바뀌었으면 하지 않는다
+      switchPart(1);
+      ui.toast(MESSAGES.partDone);
+    }, 700);
+  }
 }
 
 // 레벨을 새로 시작할 때: 떨어지던 고리를 쌓지 않고 치운다.
