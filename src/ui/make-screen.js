@@ -72,8 +72,10 @@ export const makeScreen = {
     const next = { x: W - m - S(SIDE_W), y: H - m - bh, w: S(SIDE_W), h: bh };
     const stack = { ...next, y: next.y - bh - S(12) };
     if (shaping) this.addButton('stack', 'stack', stack, { label: '쌓기', icon: 'stack' });
+    const filling = this.state.tool === 'hole'; // 구멍 뚫기: 쌓기 자리에 '구멍 채우기' 버튼
+    if (filling) this.addButton('hole:fill', 'stack', stack, { label: '구멍 채우기' });
     if (!firing) this.addButton('next', 'submit', next, { label: this.state.lastPhase ? '완성하기' : '다음 단계', icon: this.state.lastPhase ? 'submit' : 'next', primary: true });
-    this.panels.stack.place(shaping ? stack : null, dpr);
+    this.panels.stack.place(shaping || filling ? stack : null, dpr);
     this.panels.submit.place(firing ? null : next, dpr);
 
     // 왼쪽 아래: 되돌리기, 모양 단계에는 처음부터(빚은 것을 모두 버림)도. 굽기는 되돌릴 작업이 없다.
@@ -129,8 +131,7 @@ export const makeScreen = {
     if (kind !== 'hole' && kind !== 'pattern' && kind !== 'zoom') return null;
     const pad = S(12);
     const items = kind === 'hole' ? HOLE_SIZES : PATTERN_KINDS;
-    const extra = kind === 'hole' ? 1 : 0;
-    const h = kind === 'zoom' ? S(340) : S(34) + (Object.keys(items).length + extra) * S(66) + S(4);
+    const h = kind === 'zoom' ? S(340) : S(34) + Object.keys(items).length * S(66) + S(4);
     const y = Math.min(Math.max(minY, this.toolY[`tool:${kind}`]), this.H - m - h);
     const r = { x: tool.x + tool.w + S(8), y, w, h };
     if (kind !== 'zoom') {
@@ -141,7 +142,6 @@ export const makeScreen = {
         else this.addButton(`pattern:${key}`, 'options', rect, { label: item.label, swatch: key });
         by += S(66);
       }
-      if (kind === 'hole') this.addButton('hole:fill', 'options', { x: r.x + pad, y: by, w: w - 2 * pad, h: S(58) }, { label: '채우기' });
     } else {
       const top = y + S(100);
       const bottom = y + h - S(48);

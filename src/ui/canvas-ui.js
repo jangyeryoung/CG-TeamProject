@@ -38,7 +38,7 @@ const DEPENDS = {
   built: ['chart', 'stack', 'gauge'],
   maxBuilt: ['chart', 'stack', 'gauge'],
   holes: ['chart'],
-  fillReady: ['options'],
+  fillReady: ['stack'],
   guide: ['chart'],
   hint: ['title'],
   phase: ['toolbar', 'stack', 'submit', 'gauge', 'edit'],
@@ -228,6 +228,7 @@ export class CanvasUI {
   isEnabled(b) {
     if (b.id === 'undo') return this.state.canUndo;
     if (b.id === 'stack') return this.state.built < this.state.maxBuilt; // 끝까지 쌓으면 누를 수 없다.
+    if (b.id === 'hole:fill') return this.state.fillReady; // 구멍을 3개 이상 뚫고 채울 자리가 남았을 때만
     if (b.id === 'result:next') return this.result.pass; // 실패하면 보이되 누를 수 없다.
     return true;
   }
@@ -235,6 +236,7 @@ export class CanvasUI {
   isSelected(b) {
     const { tool, holeSize, patternKind, part } = this.state;
     if (b.id === 'hint:toggle') return this.state.hintOpen;
+    if (b.id === 'hole:fill') return this.state.fillReady; // 눌러도 되는 동안 테라코타 색으로 채워진다
     return b.id === `tool:${tool}` || b.id === `size:${holeSize}` || b.id === `pattern:${patternKind}` || b.id === `part:${part}`;
   }
 
@@ -303,7 +305,7 @@ export class CanvasUI {
     }
     this.fadeToast(now);
     this.stepFade(now);
-    if (this.state.fillReady) this.panels.options.dirty = true; // 깜빡임을 위해 매 프레임 다시 그린다
+    this.panels.stack.dirty = true;
     for (const p of Object.values(this.panels)) p.redraw();
   }
 
@@ -348,18 +350,6 @@ export class CanvasUI {
     // 아래의 글자·아이콘 위치 계산은 면(faceH) 기준으로 한다.
     b = { ...b, h: faceH };
     y += down;
-    
-    // 구멍을 3개 이상 뚫었을 때 '채우기' 버튼 가장자리가 주황색으로 깜빡인다(채울 자리가 남아 있는 동안).
-    if (b.id === 'hole:fill' && this.state.fillReady && enabled) {
-      const t = (Math.sin(performance.now() / 200) + 1) / 2; // 0~1을 오가는 값
-      ctx.save();
-      ctx.globalAlpha = 0.35 + 0.65 * t;
-      ctx.strokeStyle = COLOR.accent;
-      ctx.lineWidth = (3 + 3 * t) * s;
-      roundRect(ctx, x + 2 * s, y + 2 * s, b.w - 4 * s, b.h - 4 * s, 14 * s);
-      ctx.stroke();
-      ctx.restore();
-    }
 
     const fg = !enabled ? '#68503b' : filled ? COLOR.onAccent : COLOR.ink;
     ctx.fillStyle = fg;
@@ -369,10 +359,10 @@ export class CanvasUI {
     ctx.lineJoin = 'round';
     ctx.textAlign = 'center';
     if (b.panel === 'submit' || b.panel === 'hintBtn' || b.panel === 'stack') {
-      ICONS[b.icon](ctx, x + b.w * .23, y + b.h / 2, b.h * .57);
-      setFont(ctx, (b.primary ? 27 : 23) * s, 'display');
+      if (b.icon) ICONS[b.icon](ctx, x + b.w * .23, y + b.h / 2, b.h * .57);
+      setFont(ctx, 27 * s, 'display');
       ctx.textBaseline = 'middle';
-      ctx.fillText(b.label, x + b.w * .64, y + b.h / 2);
+      ctx.fillText(b.label, x + b.w * (b.icon ? .64 : .5), y + b.h / 2);
     } else if (b.icon && b.label && tall) {
       ICONS[b.icon](ctx, x + b.w / 2, y + b.h * 0.4, b.h * 0.5);
       setFont(ctx, 20 * s, 'display');
